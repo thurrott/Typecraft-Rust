@@ -151,4 +151,9 @@ jobs:
         with:
           draft: false
           generate_release_notes: true
-          files: artifacts/*
+          files: |
+            artifacts/**/*.exe
+            artifacts/**/*.dmg
+            artifacts/**/*.deb
+            artifacts/**/*.rpm
+            artifacts/**/*.AppImage
