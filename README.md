@@ -30,11 +30,10 @@ npx @tauri-apps/cli@2 build --target aarch64-pc-windows-msvc --bundles nsis
 npx @tauri-apps/cli@2 build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
-#### macOS (Apple Silicon & Intel DMG — on macOS)
+#### macOS (Universal DMG for Apple Silicon + Intel — on macOS)
 ```bash
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
-npx @tauri-apps/cli@2 build --target aarch64-apple-darwin --bundles dmg
-npx @tauri-apps/cli@2 build --target x86_64-apple-darwin --bundles dmg
+npx @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
 ```
 
 #### Linux (`.deb`, `.rpm`, `.AppImage` — on Linux or WSL2)
@@ -46,7 +45,7 @@ npx @tauri-apps/cli@2 build --bundles deb,rpm,appimage
 
 The included workflow at `.github/workflows/build.yml` automatically builds installers for:
 - **Windows** x64 & ARM64 (`.exe` NSIS)
-- **macOS** Apple Silicon & Intel (`.dmg`)
+- **macOS** Universal — Apple Silicon + Intel (`.dmg`, signed & notarized when Apple secrets are configured)
 - **Linux** x64 (`.deb`, `.rpm`, `.AppImage`)
 
 Push to `main`, trigger **Actions -> Build & Release Typecraft -> Run workflow**, or push a version tag (e.g. `git tag v1.0.1 && git push origin v1.0.1`) to create a draft GitHub Release with all installers attached.
