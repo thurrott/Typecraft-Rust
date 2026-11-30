@@ -1,6 +1,6 @@
 [package]
 name = "typecraft"
-version = "1.0.1"
+version = "1.0.2"
 description = "Typecraft - Native Windows WYSIWYG Markdown Editor"
 authors = ["Typecraft"]
 license = "MIT"
