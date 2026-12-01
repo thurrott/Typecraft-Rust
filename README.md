@@ -42,11 +42,12 @@ npx @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
 npx @tauri-apps/cli@2 build --bundles deb,rpm,appimage
 ```
 
-#### Android (`.apk` / `.aab`)
+#### Android Desktop & Mobile (`.apk` — ARM64 + x86_64)
 ```bash
-rustup target add aarch64-linux-android
-npx @tauri-apps/cli@2 android init --ci
-npx @tauri-apps/cli@2 android build --apk --target aarch64
+rustup target add aarch64-linux-android x86_64-linux-android
+cargo tauri android init --ci
+node scripts/configure-android-desktop.mjs
+cargo tauri android build --apk --target aarch64 x86_64
 ```
 
 #### iPad / iPhone (on macOS with Xcode)

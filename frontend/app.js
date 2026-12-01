@@ -806,7 +806,10 @@
     if (res.error) {
       showToast(res.error);
     } else if (res.useInlinePrint) {
-      if (editorFrame.contentWindow && editorFrame.contentWindow.print) {
+      if (window.TypecraftAndroidNative && window.TypecraftAndroidNative.printHtml && res.printHtml) {
+        window.TypecraftAndroidNative.printHtml(currentDoc.title, res.printHtml);
+        showToast('Opened Android Print dialog — choose Save as PDF', 3500);
+      } else if (editorFrame.contentWindow && editorFrame.contentWindow.print) {
         editorFrame.contentWindow.print();
       } else {
         window.print();
@@ -1287,7 +1290,11 @@
     }
   });
 
-  // External open / close hooks from main process
+  // External open / close hooks from main process & Android intents
+  window.__typecraftOpenExternalFile = (filePath) => {
+    if (filePath) openFileByPath(filePath);
+  };
+
   api.onOpenExternalFile((filePath) => {
     openFileByPath(filePath);
   });
@@ -1357,6 +1364,18 @@
     // If iframe already finished loading editor.html before init() resolved
     if (editorFrame.contentWindow && editorFrame.contentWindow.editor && !isEditorReady) {
       attachEditorBridge();
+    }
+
+    // Check if Android launched Typecraft from a .md file intent
+    if (window.TypecraftAndroidNative && window.TypecraftAndroidNative.consumePendingIntentUri) {
+      try {
+        const pendingUri = window.TypecraftAndroidNative.consumePendingIntentUri();
+        if (pendingUri) {
+          await openFileByPath(pendingUri);
+        }
+      } catch {
+        // ignore Android bridge errors
+      }
     }
   }
 

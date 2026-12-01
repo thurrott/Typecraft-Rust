@@ -161,6 +161,8 @@ struct ExportResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     use_inline_print: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    print_html: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
@@ -755,6 +757,7 @@ async fn export_html(
             file_path: None,
             opened_print_dialog: None,
             use_inline_print: None,
+            print_html: None,
             error: None,
         };
     };
@@ -768,6 +771,7 @@ async fn export_html(
             file_path: Some(file_id),
             opened_print_dialog: None,
             use_inline_print: None,
+            print_html: None,
             error: None,
         },
         Err(err) => ExportResponse {
@@ -775,6 +779,7 @@ async fn export_html(
             file_path: None,
             opened_print_dialog: None,
             use_inline_print: None,
+            print_html: None,
             error: Some(format!("Export failed: {err}")),
         },
     }
@@ -784,9 +789,8 @@ async fn export_html(
 async fn export_pdf(
     #[allow(unused_variables)] app: AppHandle,
     #[allow(unused_variables)] window: WebviewWindow,
-    #[allow(unused_variables)] payload: ExportRequest,
+    payload: ExportRequest,
 ) -> ExportResponse {
-    #[cfg(desktop)]
     let base_name = strip_markdown_ext(payload.title.as_deref().unwrap_or("Document"));
 
     #[cfg(windows)]
@@ -808,6 +812,7 @@ async fn export_pdf(
                 file_path: None,
                 opened_print_dialog: None,
                 use_inline_print: None,
+                print_html: None,
                 error: None,
             };
         };
@@ -819,6 +824,7 @@ async fn export_pdf(
                 file_path: Some(normalize_path(&path).to_string_lossy().to_string()),
                 opened_print_dialog: None,
                 use_inline_print: None,
+                print_html: None,
                 error: None,
             },
             Err(err) => ExportResponse {
@@ -826,6 +832,7 @@ async fn export_pdf(
                 file_path: None,
                 opened_print_dialog: None,
                 use_inline_print: None,
+                print_html: None,
                 error: Some(format!("Export failed: {err}")),
             },
         }
@@ -846,6 +853,7 @@ async fn export_pdf(
                 file_path: None,
                 opened_print_dialog: Some(true),
                 use_inline_print: None,
+                print_html: None,
                 error: None,
             },
             Err(err) => ExportResponse {
@@ -853,6 +861,7 @@ async fn export_pdf(
                 file_path: None,
                 opened_print_dialog: None,
                 use_inline_print: None,
+                print_html: None,
                 error: Some(format!("Export failed: {err}")),
             },
         }
@@ -860,11 +869,13 @@ async fn export_pdf(
 
     #[cfg(mobile)]
     {
+        let full_html = generate_standalone_html(&base_name, &payload.body_html);
         ExportResponse {
             canceled: false,
             file_path: None,
             opened_print_dialog: None,
             use_inline_print: Some(true),
+            print_html: Some(full_html),
             error: None,
         }
     }

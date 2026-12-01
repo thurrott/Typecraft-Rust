@@ -313,6 +313,7 @@ html, body {
   padding: 0 8px;
   overflow-x: auto;
   overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   transition: background-color 0.2s ease, color 0.2s ease;
 }
