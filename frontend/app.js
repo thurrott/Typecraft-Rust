@@ -1144,7 +1144,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.2 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.3 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
