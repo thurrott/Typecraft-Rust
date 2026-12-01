@@ -18,6 +18,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const rootDir = process.cwd();
+const tauriConfPath = path.join(rootDir, 'src-tauri', 'tauri.conf.json');
+const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf-8'));
+const appId = tauriConf.identifier || 'com.thurrott.typecraft';
+const packageParts = appId.split('.');
+
 const androidRoot = path.join(rootDir, 'src-tauri', 'gen', 'android');
 const manifestPath = path.join(androidRoot, 'app', 'src', 'main', 'AndroidManifest.xml');
 const mainActivityPath = path.join(
@@ -26,9 +31,7 @@ const mainActivityPath = path.join(
   'src',
   'main',
   'java',
-  'com',
-  'typecraft',
-  'editor',
+  ...packageParts,
   'MainActivity.kt'
 );
 
@@ -124,7 +127,7 @@ console.log(`Updated ${manifestPath} for Android Desktop Mode.`);
 const mainActivityDir = path.dirname(mainActivityPath);
 fs.mkdirSync(mainActivityDir, { recursive: true });
 
-const mainActivityKotlin = `package com.typecraft.editor
+const mainActivityKotlin = `package ${appId}
 
 import android.content.Context
 import android.content.Intent
@@ -233,3 +236,44 @@ class MainActivity : TauriActivity() {
 
 fs.writeFileSync(mainActivityPath, mainActivityKotlin, 'utf-8');
 console.log(`Wrote Android Desktop MainActivity.kt to ${mainActivityPath}.`);
+
+// --- 3. Verify Google Play targetSdk >= 35 & 16 KB native packaging in app/build.gradle.kts ---
+
+const appGradlePath = path.join(androidRoot, 'app', 'build.gradle.kts');
+if (fs.existsSync(appGradlePath)) {
+  let gradle = fs.readFileSync(appGradlePath, 'utf-8');
+  let changed = false;
+
+  const bumpSdk = (key, minVal) => {
+    const re = new RegExp(`(${key}\\s*=\\s*)(\\d+)`);
+    const match = gradle.match(re);
+    if (match && Number(match[2]) < minVal) {
+      gradle = gradle.replace(re, `$1${minVal}`);
+      changed = true;
+      console.log(`Bumped ${key} from ${match[2]} to ${minVal} for Google Play compliance.`);
+    }
+  };
+
+  bumpSdk('compileSdk', 35);
+  bumpSdk('targetSdk', 35);
+
+  // Uncompressed JNI libs are required alongside 16 KB ELF alignment on Android 15+
+  if (!gradle.includes('useLegacyPackaging')) {
+    if (gradle.includes('jniLibs {')) {
+      gradle = gradle.replace('jniLibs {', 'jniLibs {\n            useLegacyPackaging = false');
+      changed = true;
+    } else if (gradle.includes('packaging {')) {
+      gradle = gradle.replace(
+        'packaging {',
+        'packaging {\n        jniLibs {\n            useLegacyPackaging = false\n        }'
+      );
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    fs.writeFileSync(appGradlePath, gradle, 'utf-8');
+    console.log(`Updated ${appGradlePath} for Google Play 16 KB & API 35 compliance.`);
+  }
+}
+

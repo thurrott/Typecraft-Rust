@@ -190,12 +190,12 @@ jobs:
           cargo tauri icon src-tauri/icons/icon.png
           node scripts/configure-android-desktop.mjs
 
-      - name: Build Android Desktop Universal APK (ARM64 + x86_64)
+      - name: Build Android Desktop Universal APK & Play Store AAB (ARM64 + x86_64)
         shell: bash
         run: |
-          cargo tauri android build --apk --target aarch64 x86_64 --ci
+          cargo tauri android build --apk --aab --target aarch64 x86_64 --ci
 
-      - name: Align and sign Android APK
+      - name: Align and sign Android APK & Play Store AAB
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -205,28 +205,35 @@ jobs:
         run: |
           VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
           RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          RAW_AAB=$(find src-tauri/gen/android/app/build/outputs/bundle -name "*.aab" | head -n 1)
           if [ -z "$RAW_APK" ]; then
             echo "No APK found!"
             exit 1
           fi
+          if [ -z "$RAW_AAB" ]; then
+            echo "No AAB found!"
+            exit 1
+          fi
           echo "Found APK: $RAW_APK"
+          echo "Found AAB: $RAW_AAB"
 
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
-          mkdir -p android-dist
+          mkdir -p android-dist android-play-dist
           ALIGNED_APK="android-dist/aligned.apk"
           FINAL_APK="android-dist/Typecraft_${VERSION}_android-universal.apk"
+          FINAL_AAB="android-play-dist/Typecraft_${VERSION}_android-play.aab"
 
           "$BUILD_TOOLS/zipalign" -p -f 4 "$RAW_APK" "$ALIGNED_APK"
 
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
-            echo "Signing APK with configured release keystore."
+            echo "Signing APK & AAB with configured release upload keystore."
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release.keystore
             KS_FILE="release.keystore"
             KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
             KEY_ALIAS="$ANDROID_KEY_ALIAS"
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}"
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret set — signing APK with a temporary self-signed keystore for sideloading."
+            echo "No ANDROID_KEYSTORE_BASE64 secret set — signing with a temporary self-signed keystore."
             KS_FILE="temp-upload.keystore"
             KS_PASS="typecraft-temp-pass"
             KEY_ALIAS="typecraft"
@@ -247,16 +254,32 @@ jobs:
             --key-pass "pass:$KEY_PASS" \
             --out "$FINAL_APK" \
             "$ALIGNED_APK"
-
           "$BUILD_TOOLS/apksigner" verify "$FINAL_APK"
+
+          cp "$RAW_AAB" "$FINAL_AAB"
+          jarsigner -verbose -sigalg SHA256withRSA -digestalg SHA-256 \
+            -keystore "$KS_FILE" \
+            -storepass "$KS_PASS" \
+            -keypass "$KEY_PASS" \
+            "$FINAL_AAB" \
+            "$KEY_ALIAS" >/dev/null
+          jarsigner -verify "$FINAL_AAB"
+
           rm -f "$ALIGNED_APK" release.keystore temp-upload.keystore
-          ls -lh "$FINAL_APK"
+          ls -lh "$FINAL_APK" "$FINAL_AAB"
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: typecraft-android-universal
           path: android-dist/*.apk
+          if-no-files-found: error
+
+      - name: Upload Google Play AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: typecraft-android-play-aab
+          path: android-play-dist/*.aab
           if-no-files-found: error
 
   release:

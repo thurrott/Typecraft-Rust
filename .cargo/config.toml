@@ -1,0 +1,6 @@
+# Google Play 16 KB ELF page-size alignment for Android 15+ native libraries
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]

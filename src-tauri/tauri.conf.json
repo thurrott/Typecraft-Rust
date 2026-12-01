@@ -3,7 +3,7 @@
   "productName": "Typecraft",
   "mainBinaryName": "Typecraft",
   "version": "1.0.3",
-  "identifier": "com.typecraft.editor",
+  "identifier": "com.thurrott.typecraft",
   "build": {
     "frontendDist": "../frontend"
   },
