@@ -1,5 +1,6 @@
 #[cfg(windows)]
 use std::path::PathBuf;
+#[cfg(desktop)]
 use tauri::AppHandle;
 
 #[cfg(windows)]
@@ -171,7 +172,7 @@ pub async fn export_html_to_pdf(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(desktop, not(windows)))]
 pub fn open_print_window(app: &AppHandle, title: &str) -> Result<(), String> {
     use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 

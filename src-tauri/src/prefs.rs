@@ -153,7 +153,6 @@ pub fn save_prefs(app: &AppHandle, prefs: &Prefs) {
     if let Ok(json) = serde_json::to_string_pretty(prefs) {
         let tmp_path = prefs_path.with_extension("json.tmp");
         if fs::write(&tmp_path, json).is_ok() {
-            // On Windows, fs::rename fails if target exists in some cases; remove or fallback
             if fs::rename(&tmp_path, &prefs_path).is_err() {
                 let _ = fs::copy(&tmp_path, &prefs_path);
                 let _ = fs::remove_file(&tmp_path);
@@ -163,7 +162,6 @@ pub fn save_prefs(app: &AppHandle, prefs: &Prefs) {
 }
 
 pub fn normalize_path(path: &Path) -> PathBuf {
-    // Prefer canonicalized path without the \\?\ UNC prefix on Windows for clean display
     match fs::canonicalize(path) {
         Ok(canon) => {
             let s = canon.to_string_lossy();
@@ -177,11 +175,13 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     }
 }
 
-pub fn add_recent_document(app: &AppHandle, file_path: &Path, title: Option<&str>) -> Vec<RecentDocument> {
+pub fn add_recent_document(
+    app: &AppHandle,
+    file_id: &str,
+    title: Option<&str>,
+) -> Vec<RecentDocument> {
     let mut prefs = load_prefs(app);
-    let normalized = normalize_path(file_path);
-    let norm_str = normalized.to_string_lossy().to_string();
-    let norm_lower = norm_str.to_lowercase();
+    let norm_lower = file_id.to_lowercase();
 
     prefs
         .recent_documents
@@ -191,7 +191,7 @@ pub fn add_recent_document(app: &AppHandle, file_path: &Path, title: Option<&str
         .filter(|s| !s.is_empty())
         .map(String::from)
         .or_else(|| {
-            normalized
+            Path::new(file_id)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
         })
@@ -205,7 +205,7 @@ pub fn add_recent_document(app: &AppHandle, file_path: &Path, title: Option<&str
     prefs.recent_documents.insert(
         0,
         RecentDocument {
-            path: norm_str,
+            path: file_id.to_string(),
             name,
             last_opened,
         },

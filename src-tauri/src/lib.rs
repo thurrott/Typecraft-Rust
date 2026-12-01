@@ -5,21 +5,28 @@ mod prefs;
 use html_export::{generate_standalone_html, strip_markdown_ext, SAMPLE_DOCUMENT};
 use prefs::{
     add_recent_document, load_prefs, normalize_path, save_prefs as persist_prefs, PartialPrefs,
-    Prefs, RecentDocument, WindowBounds,
+    Prefs, RecentDocument,
 };
+#[cfg(desktop)]
+use prefs::WindowBounds;
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(desktop)]
+use std::sync::atomic::AtomicU64;
 use std::sync::Mutex;
+#[cfg(desktop)]
 use std::time::Duration;
 use tauri::window::Color;
-use tauri::{
-    AppHandle, DragDropEvent, Emitter, Manager, State, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder, WindowEvent,
-};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+#[cfg(any(desktop, target_os = "android", target_os = "ios"))]
+use tauri::Emitter;
+#[cfg(desktop)]
+use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_opener::OpenerExt;
 
 #[derive(Clone, Serialize)]
@@ -35,14 +42,16 @@ struct AppState {
     #[cfg(windows)]
     close_dialog_open: AtomicBool,
     initial_state_loaded: AtomicBool,
-    pending_file: Mutex<Option<PathBuf>>,
+    pending_file: Mutex<Option<FilePath>>,
     pending_print_doc: Mutex<Option<PrintDocument>>,
+    #[cfg(desktop)]
     last_normal_bounds: Mutex<Option<WindowBounds>>,
+    #[cfg(desktop)]
     persist_generation: AtomicU64,
 }
 
 impl AppState {
-    fn new(pending_file: Option<PathBuf>) -> Self {
+    fn new(pending_file: Option<FilePath>) -> Self {
         Self {
             is_dirty: AtomicBool::new(false),
             force_quit: AtomicBool::new(false),
@@ -51,7 +60,9 @@ impl AppState {
             initial_state_loaded: AtomicBool::new(false),
             pending_file: Mutex::new(pending_file),
             pending_print_doc: Mutex::new(None),
+            #[cfg(desktop)]
             last_normal_bounds: Mutex::new(None),
+            #[cfg(desktop)]
             persist_generation: AtomicU64::new(0),
         }
     }
@@ -148,12 +159,111 @@ struct ExportResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     opened_print_dialog: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    use_inline_print: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
 }
 
-// --- Helpers ---
+// --- Cross-Platform File Helpers (Desktop Paths + Android content:// + iOS URLs) ---
 
-fn extract_file_arg<I, S>(args: I) -> Option<PathBuf>
+fn percent_decode_segment(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = &input[i + 1..i + 3];
+            if let Ok(val) = u8::from_str_radix(hex, 16) {
+                out.push(val);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn parse_file_path(raw: &str) -> FilePath {
+    if raw.contains("://") {
+        if let Ok(url) = tauri::Url::parse(raw) {
+            if url.scheme() == "file" {
+                if let Ok(path) = url.to_file_path() {
+                    return FilePath::Path(normalize_path(&path));
+                }
+            }
+            return FilePath::Url(url);
+        }
+    }
+    FilePath::Path(normalize_path(&PathBuf::from(raw)))
+}
+
+fn normalize_file_path(fp: FilePath) -> FilePath {
+    match fp {
+        FilePath::Path(p) => FilePath::Path(normalize_path(&p)),
+        FilePath::Url(u) => {
+            if u.scheme() == "file" {
+                if let Ok(p) = u.to_file_path() {
+                    return FilePath::Path(normalize_path(&p));
+                }
+            }
+            FilePath::Url(u)
+        }
+    }
+}
+
+fn file_path_to_id_and_title(fp: &FilePath) -> (String, String) {
+    match fp {
+        FilePath::Path(p) => {
+            let norm = normalize_path(p);
+            let id = norm.to_string_lossy().to_string();
+            let title = norm
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "Untitled.md".to_string());
+            (id, title)
+        }
+        FilePath::Url(u) => {
+            let id = u.to_string();
+            let decoded = percent_decode_segment(u.path());
+            let title = decoded
+                .rsplit(['/', ':', '\\'])
+                .find(|seg| !seg.is_empty())
+                .map(String::from)
+                .unwrap_or_else(|| "Untitled.md".to_string());
+            (id, title)
+        }
+    }
+}
+
+fn read_file_text(app: &AppHandle, fp: FilePath) -> Result<String, String> {
+    match fp {
+        FilePath::Path(p) => std::fs::read_to_string(&p).map_err(|e| e.to_string()),
+        FilePath::Url(u) => app
+            .fs()
+            .read_to_string(FilePath::Url(u))
+            .map_err(|e| e.to_string()),
+    }
+}
+
+fn write_file_bytes(app: &AppHandle, fp: FilePath, data: &[u8]) -> Result<(), String> {
+    match fp {
+        FilePath::Path(p) => std::fs::write(&p, data).map_err(|e| e.to_string()),
+        FilePath::Url(u) => {
+            let mut opts = OpenOptions::new();
+            opts.write(true).create(true).truncate(true);
+            let mut file = app
+                .fs()
+                .open(FilePath::Url(u), opts)
+                .map_err(|e| e.to_string())?;
+            file.write_all(data).map_err(|e| e.to_string())
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn extract_file_arg<I, S>(args: I) -> Option<FilePath>
 where
     I: IntoIterator<Item = S>,
     S: AsRef<str>,
@@ -165,14 +275,10 @@ where
         }
         let path = PathBuf::from(s);
         if path.exists() && path.is_file() {
-            return Some(normalize_path(&path));
+            return Some(FilePath::Path(normalize_path(&path)));
         }
     }
     None
-}
-
-fn file_path_to_pathbuf(fp: FilePath) -> Option<PathBuf> {
-    fp.into_path().ok()
 }
 
 fn is_http_url(url: &str) -> bool {
@@ -188,6 +294,9 @@ fn theme_background_color(theme: &str) -> Color {
     }
 }
 
+// --- Desktop-Only Window Management ---
+
+#[cfg(desktop)]
 fn is_bounds_visible(app: &AppHandle, bounds: &WindowBounds) -> bool {
     let (Some(x), Some(y)) = (bounds.x, bounds.y) else {
         return false;
@@ -215,6 +324,7 @@ fn is_bounds_visible(app: &AppHandle, bounds: &WindowBounds) -> bool {
     })
 }
 
+#[cfg(desktop)]
 fn capture_normal_bounds(window: &WebviewWindow, state: &AppState) {
     let is_minimized = window.is_minimized().unwrap_or(false);
     let is_maximized = window.is_maximized().unwrap_or(false);
@@ -240,6 +350,7 @@ fn capture_normal_bounds(window: &WebviewWindow, state: &AppState) {
     }
 }
 
+#[cfg(desktop)]
 fn flush_window_state(app: &AppHandle, window: &WebviewWindow) {
     if window.is_minimized().unwrap_or(false) {
         return;
@@ -257,6 +368,7 @@ fn flush_window_state(app: &AppHandle, window: &WebviewWindow) {
     persist_prefs(app, &current_prefs);
 }
 
+#[cfg(desktop)]
 fn schedule_persist_window_state(app: AppHandle) {
     let state = app.state::<AppState>();
     let gen = state.persist_generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -351,7 +463,6 @@ fn prompt_unsaved_changes_native(hwnd_raw: Option<isize>) -> UnsavedChoice {
         };
     }
 
-    // Fallback to classic MessageBoxW if Common Controls v6 is unavailable
     let res = unsafe {
         MessageBoxW(
             Some(hwnd),
@@ -379,16 +490,14 @@ fn get_initial_state(app: AppHandle, state: State<'_, AppState>) -> InitialState
     let mut initial_file = None;
 
     let pending = state.pending_file.lock().ok().and_then(|mut g| g.take());
-    if let Some(path) = pending {
-        if let Ok(content) = fs::read_to_string(&path) {
-            let title = path
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Untitled.md".to_string());
-            let recents = add_recent_document(&app, &path, Some(&title));
+    if let Some(fp) = pending {
+        let norm = normalize_file_path(fp);
+        let (file_id, title) = file_path_to_id_and_title(&norm);
+        if let Ok(content) = read_file_text(&app, norm) {
+            let recents = add_recent_document(&app, &file_id, Some(&title));
             prefs.recent_documents = recents;
             initial_file = Some(DocumentPayload {
-                file_path: Some(path.to_string_lossy().to_string()),
+                file_path: Some(file_id),
                 title,
                 content,
             });
@@ -407,19 +516,29 @@ fn get_initial_state(app: AppHandle, state: State<'_, AppState>) -> InitialState
 }
 
 #[tauri::command]
-async fn open_dialog(app: AppHandle, window: WebviewWindow) -> OpenDialogResponse {
+async fn open_dialog(
+    app: AppHandle,
+    #[allow(unused_variables)] window: WebviewWindow,
+) -> OpenDialogResponse {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
+    #[allow(unused_mut)]
+    let mut builder = app
+        .dialog()
         .file()
-        .set_parent(&window)
         .set_title("Open Markdown Document")
         .add_filter("Markdown Files", &["md", "markdown", "mdown", "mkd", "txt"])
-        .add_filter("All Files", &["*"])
-        .pick_file(move |file| {
-            let _ = tx.send(file);
-        });
+        .add_filter("All Files", &["*"]);
 
-    let Some(picked) = rx.await.ok().flatten().and_then(file_path_to_pathbuf) else {
+    #[cfg(desktop)]
+    {
+        builder = builder.set_parent(&window);
+    }
+
+    builder.pick_file(move |file| {
+        let _ = tx.send(file);
+    });
+
+    let Some(picked) = rx.await.ok().flatten() else {
         return OpenDialogResponse {
             canceled: true,
             file_path: None,
@@ -430,17 +549,14 @@ async fn open_dialog(app: AppHandle, window: WebviewWindow) -> OpenDialogRespons
         };
     };
 
-    let resolved = normalize_path(&picked);
-    match fs::read_to_string(&resolved) {
+    let norm = normalize_file_path(picked);
+    let (file_id, title) = file_path_to_id_and_title(&norm);
+    match read_file_text(&app, norm) {
         Ok(content) => {
-            let title = resolved
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Untitled.md".to_string());
-            let recents = add_recent_document(&app, &resolved, Some(&title));
+            let recents = add_recent_document(&app, &file_id, Some(&title));
             OpenDialogResponse {
                 canceled: false,
-                file_path: Some(resolved.to_string_lossy().to_string()),
+                file_path: Some(file_id),
                 title: Some(title),
                 content: Some(content),
                 recent_documents: Some(recents),
@@ -460,27 +576,25 @@ async fn open_dialog(app: AppHandle, window: WebviewWindow) -> OpenDialogRespons
 
 #[tauri::command]
 fn open_path(app: AppHandle, file_path: String) -> OpenPathResponse {
-    let path = PathBuf::from(&file_path);
-    if !path.exists() {
-        return OpenPathResponse {
-            file_path: None,
-            title: None,
-            content: None,
-            recent_documents: None,
-            error: Some("Could not open file (file no longer exists)".to_string()),
-        };
+    let fp = parse_file_path(&file_path);
+    if let FilePath::Path(ref p) = fp {
+        if !p.exists() {
+            return OpenPathResponse {
+                file_path: None,
+                title: None,
+                content: None,
+                recent_documents: None,
+                error: Some("Could not open file (file no longer exists)".to_string()),
+            };
+        }
     }
 
-    let resolved = normalize_path(&path);
-    match fs::read_to_string(&resolved) {
+    let (file_id, title) = file_path_to_id_and_title(&fp);
+    match read_file_text(&app, fp) {
         Ok(content) => {
-            let title = resolved
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Untitled.md".to_string());
-            let recents = add_recent_document(&app, &resolved, Some(&title));
+            let recents = add_recent_document(&app, &file_id, Some(&title));
             OpenPathResponse {
-                file_path: Some(resolved.to_string_lossy().to_string()),
+                file_path: Some(file_id),
                 title: Some(title),
                 content: Some(content),
                 recent_documents: Some(recents),
@@ -500,17 +614,17 @@ fn open_path(app: AppHandle, file_path: String) -> OpenPathResponse {
 #[tauri::command]
 async fn save_file(
     app: AppHandle,
-    window: WebviewWindow,
+    #[allow(unused_variables)] window: WebviewWindow,
     payload: SaveFileRequest,
 ) -> SaveFileResponse {
-    let mut target_path = payload
+    let mut target = payload
         .file_path
         .as_deref()
         .filter(|s| !s.is_empty())
-        .map(PathBuf::from);
+        .map(parse_file_path);
     let mut saved_as = false;
 
-    if target_path.is_none() || payload.force_save_as {
+    if target.is_none() || payload.force_save_as {
         let base_title = payload
             .title
             .as_deref()
@@ -525,7 +639,6 @@ async fn save_file(
         let mut builder = app
             .dialog()
             .file()
-            .set_parent(&window)
             .set_title(if payload.force_save_as {
                 "Save Document As"
             } else {
@@ -535,7 +648,13 @@ async fn save_file(
             .add_filter("Text File", &["txt"])
             .add_filter("All Files", &["*"]);
 
-        if let Some(ref existing) = target_path {
+        #[cfg(desktop)]
+        {
+            builder = builder.set_parent(&window);
+        }
+
+        if let Some(FilePath::Path(ref existing)) = target {
+            #[cfg(desktop)]
             if let Some(parent) = existing.parent() {
                 if parent.exists() {
                     builder = builder.set_directory(parent);
@@ -555,7 +674,7 @@ async fn save_file(
             let _ = tx.send(file);
         });
 
-        let Some(chosen) = rx.await.ok().flatten().and_then(file_path_to_pathbuf) else {
+        let Some(chosen) = rx.await.ok().flatten() else {
             return SaveFileResponse {
                 canceled: true,
                 file_path: None,
@@ -566,11 +685,11 @@ async fn save_file(
             };
         };
 
-        target_path = Some(chosen);
+        target = Some(normalize_file_path(chosen));
         saved_as = true;
     }
 
-    let Some(path) = target_path else {
+    let Some(fp) = target else {
         return SaveFileResponse {
             canceled: true,
             file_path: None,
@@ -581,17 +700,13 @@ async fn save_file(
         };
     };
 
-    match fs::write(&path, payload.content.as_bytes()) {
+    let (file_id, final_title) = file_path_to_id_and_title(&fp);
+    match write_file_bytes(&app, fp, payload.content.as_bytes()) {
         Ok(()) => {
-            let normalized = normalize_path(&path);
-            let final_title = normalized
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_else(|| "Untitled.md".to_string());
-            let recents = add_recent_document(&app, &normalized, Some(&final_title));
+            let recents = add_recent_document(&app, &file_id, Some(&final_title));
             SaveFileResponse {
                 canceled: false,
-                file_path: Some(normalized.to_string_lossy().to_string()),
+                file_path: Some(file_id),
                 title: Some(final_title),
                 saved_as: Some(saved_as),
                 recent_documents: Some(recents),
@@ -612,42 +727,54 @@ async fn save_file(
 #[tauri::command]
 async fn export_html(
     app: AppHandle,
-    window: WebviewWindow,
+    #[allow(unused_variables)] window: WebviewWindow,
     payload: ExportRequest,
 ) -> ExportResponse {
     let base_name = strip_markdown_ext(payload.title.as_deref().unwrap_or("Document"));
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
+    #[allow(unused_mut)]
+    let mut builder = app
+        .dialog()
         .file()
-        .set_parent(&window)
         .set_title("Export to HTML")
         .set_file_name(format!("{base_name}.html"))
-        .add_filter("HTML Document", &["html", "htm"])
-        .save_file(move |file| {
-            let _ = tx.send(file);
-        });
+        .add_filter("HTML Document", &["html", "htm"]);
 
-    let Some(path) = rx.await.ok().flatten().and_then(file_path_to_pathbuf) else {
+    #[cfg(desktop)]
+    {
+        builder = builder.set_parent(&window);
+    }
+
+    builder.save_file(move |file| {
+        let _ = tx.send(file);
+    });
+
+    let Some(chosen) = rx.await.ok().flatten() else {
         return ExportResponse {
             canceled: true,
             file_path: None,
             opened_print_dialog: None,
+            use_inline_print: None,
             error: None,
         };
     };
 
+    let norm = normalize_file_path(chosen);
+    let (file_id, _) = file_path_to_id_and_title(&norm);
     let full_html = generate_standalone_html(&base_name, &payload.body_html);
-    match fs::write(&path, full_html.as_bytes()) {
+    match write_file_bytes(&app, norm, full_html.as_bytes()) {
         Ok(()) => ExportResponse {
             canceled: false,
-            file_path: Some(normalize_path(&path).to_string_lossy().to_string()),
+            file_path: Some(file_id),
             opened_print_dialog: None,
+            use_inline_print: None,
             error: None,
         },
         Err(err) => ExportResponse {
             canceled: false,
             file_path: None,
             opened_print_dialog: None,
+            use_inline_print: None,
             error: Some(format!("Export failed: {err}")),
         },
     }
@@ -655,10 +782,11 @@ async fn export_html(
 
 #[tauri::command]
 async fn export_pdf(
-    app: AppHandle,
+    #[allow(unused_variables)] app: AppHandle,
     #[allow(unused_variables)] window: WebviewWindow,
-    payload: ExportRequest,
+    #[allow(unused_variables)] payload: ExportRequest,
 ) -> ExportResponse {
+    #[cfg(desktop)]
     let base_name = strip_markdown_ext(payload.title.as_deref().unwrap_or("Document"));
 
     #[cfg(windows)]
@@ -674,11 +802,12 @@ async fn export_pdf(
                 let _ = tx.send(file);
             });
 
-        let Some(path) = rx.await.ok().flatten().and_then(file_path_to_pathbuf) else {
+        let Some(path) = rx.await.ok().flatten().and_then(|fp| fp.into_path().ok()) else {
             return ExportResponse {
                 canceled: true,
                 file_path: None,
                 opened_print_dialog: None,
+                use_inline_print: None,
                 error: None,
             };
         };
@@ -689,18 +818,20 @@ async fn export_pdf(
                 canceled: false,
                 file_path: Some(normalize_path(&path).to_string_lossy().to_string()),
                 opened_print_dialog: None,
+                use_inline_print: None,
                 error: None,
             },
             Err(err) => ExportResponse {
                 canceled: false,
                 file_path: None,
                 opened_print_dialog: None,
+                use_inline_print: None,
                 error: Some(format!("Export failed: {err}")),
             },
         }
     }
 
-    #[cfg(not(windows))]
+    #[cfg(all(desktop, not(windows)))]
     {
         let state = app.state::<AppState>();
         if let Ok(mut guard) = state.pending_print_doc.lock() {
@@ -714,14 +845,27 @@ async fn export_pdf(
                 canceled: false,
                 file_path: None,
                 opened_print_dialog: Some(true),
+                use_inline_print: None,
                 error: None,
             },
             Err(err) => ExportResponse {
                 canceled: false,
                 file_path: None,
                 opened_print_dialog: None,
+                use_inline_print: None,
                 error: Some(format!("Export failed: {err}")),
             },
+        }
+    }
+
+    #[cfg(mobile)]
+    {
+        ExportResponse {
+            canceled: false,
+            file_path: None,
+            opened_print_dialog: None,
+            use_inline_print: Some(true),
+            error: None,
         }
     }
 }
@@ -732,7 +876,8 @@ fn get_print_document(state: State<'_, AppState>) -> Option<PrintDocument> {
 }
 
 #[tauri::command]
-fn close_print_window(app: AppHandle) {
+fn close_print_window(#[allow(unused_variables)] app: AppHandle) {
+    #[cfg(desktop)]
     if let Some(win) = app.get_webview_window("pdf-print") {
         let _ = win.destroy();
     }
@@ -769,13 +914,21 @@ fn set_dirty(state: State<'_, AppState>, dirty: bool) {
 }
 
 #[tauri::command]
-fn set_window_title(window: WebviewWindow, title: String) {
+fn set_window_title(
+    #[allow(unused_variables)] window: WebviewWindow,
+    #[allow(unused_variables)] title: String,
+) {
+    #[cfg(desktop)]
     let _ = window.set_title(&title);
 }
 
 #[tauri::command]
-fn confirm_close(state: State<'_, AppState>, window: WebviewWindow) {
+fn confirm_close(
+    state: State<'_, AppState>,
+    #[allow(unused_variables)] window: WebviewWindow,
+) {
     state.force_quit.store(true, Ordering::SeqCst);
+    #[cfg(desktop)]
     let _ = window.close();
 }
 
@@ -799,27 +952,32 @@ fn is_internal_app_url(url: &tauri::Url) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(desktop)]
     let pending_file = extract_file_arg(std::env::args());
+    #[cfg(mobile)]
+    let pending_file: Option<FilePath> = None;
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .manage(AppState::new(pending_file))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-                if let Some(file_path) = extract_file_arg(args) {
-                    let _ = window.emit(
-                        "app:open-external-file",
-                        file_path.to_string_lossy().to_string(),
-                    );
-                }
+        .plugin(tauri_plugin_opener::init());
+
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+            if let Some(fp) = extract_file_arg(args) {
+                let (file_id, _) = file_path_to_id_and_title(&fp);
+                let _ = window.emit("app:open-external-file", file_id);
             }
-        }))
+        }
+    }));
+
+    let app = builder
         .setup(|app| {
-            // Attach default native macOS menu bar so Cmd+C/V/X/A/Z work in WKWebView
             #[cfg(target_os = "macos")]
             {
                 let menu = tauri::menu::Menu::default(app.handle())?;
@@ -828,22 +986,13 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let prefs = load_prefs(&handle);
-            let bounds = prefs.window_bounds.clone();
-            let has_visible_pos = is_bounds_visible(&handle, &bounds);
             let bg_color = theme_background_color(&prefs.theme);
 
-            if let Ok(mut guard) = handle.state::<AppState>().last_normal_bounds.lock() {
-                *guard = Some(bounds.clone());
-            }
-
             let nav_handle = handle.clone();
-            let mut builder =
+            #[allow(unused_mut)]
+            let mut win_builder =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                    .title("Typecraft")
-                    .inner_size(bounds.width.max(480) as f64, bounds.height.max(400) as f64)
-                    .min_inner_size(480.0, 400.0)
                     .background_color(bg_color)
-                    .resizable(true)
                     .on_navigation(move |url| {
                         if is_internal_app_url(url) {
                             true
@@ -855,84 +1004,104 @@ pub fn run() {
                         }
                     });
 
-            if has_visible_pos {
-                if let (Some(x), Some(y)) = (bounds.x, bounds.y) {
-                    builder = builder.position(x as f64, y as f64);
+            #[cfg(desktop)]
+            {
+                let bounds = prefs.window_bounds.clone();
+                let has_visible_pos = is_bounds_visible(&handle, &bounds);
+
+                if let Ok(mut guard) = handle.state::<AppState>().last_normal_bounds.lock() {
+                    *guard = Some(bounds.clone());
                 }
-            } else {
-                builder = builder.center();
+
+                win_builder = win_builder
+                    .title("Typecraft")
+                    .inner_size(bounds.width.max(480) as f64, bounds.height.max(400) as f64)
+                    .min_inner_size(480.0, 400.0)
+                    .resizable(true);
+
+                if has_visible_pos {
+                    if let (Some(x), Some(y)) = (bounds.x, bounds.y) {
+                        win_builder = win_builder.position(x as f64, y as f64);
+                    }
+                } else {
+                    win_builder = win_builder.center();
+                }
+
+                if prefs.is_maximized {
+                    win_builder = win_builder.maximized(true);
+                }
             }
 
-            if prefs.is_maximized {
-                builder = builder.maximized(true);
-            }
+            #[allow(unused_variables)]
+            let main_window = win_builder.build()?;
 
-            let main_window = builder.build()?;
-
-            let event_handle = handle.clone();
-            let event_window = main_window.clone();
-            main_window.on_window_event(move |event| match event {
-                WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
-                    let state = event_handle.state::<AppState>();
-                    capture_normal_bounds(&event_window, &state);
-                    schedule_persist_window_state(event_handle.clone());
-                }
-                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                    if let Some(first_file) = paths.iter().find(|p| Path::new(p).is_file()) {
-                        let normalized = normalize_path(first_file);
-                        let _ = event_window.emit(
-                            "app:open-external-file",
-                            normalized.to_string_lossy().to_string(),
-                        );
+            #[cfg(desktop)]
+            {
+                let event_handle = handle.clone();
+                let event_window = main_window.clone();
+                main_window.on_window_event(move |event| match event {
+                    WindowEvent::Resized(_) | WindowEvent::Moved(_) => {
+                        let state = event_handle.state::<AppState>();
+                        capture_normal_bounds(&event_window, &state);
+                        schedule_persist_window_state(event_handle.clone());
                     }
-                }
-                WindowEvent::CloseRequested { api, .. } => {
-                    flush_window_state(&event_handle, &event_window);
-
-                    let state = event_handle.state::<AppState>();
-                    if state.force_quit.load(Ordering::SeqCst)
-                        || !state.is_dirty.load(Ordering::SeqCst)
-                    {
-                        return;
+                    WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                        if let Some(first_file) = paths.iter().find(|p| p.is_file()) {
+                            let normalized = normalize_path(first_file);
+                            let _ = event_window.emit(
+                                "app:open-external-file",
+                                normalized.to_string_lossy().to_string(),
+                            );
+                        }
                     }
+                    WindowEvent::CloseRequested { api, .. } => {
+                        flush_window_state(&event_handle, &event_window);
 
-                    api.prevent_close();
-
-                    #[cfg(windows)]
-                    {
-                        if state.close_dialog_open.swap(true, Ordering::SeqCst) {
+                        let state = event_handle.state::<AppState>();
+                        if state.force_quit.load(Ordering::SeqCst)
+                            || !state.is_dirty.load(Ordering::SeqCst)
+                        {
                             return;
                         }
 
-                        let hwnd_raw = event_window.hwnd().ok().map(|h| h.0 as isize);
-                        let dlg_handle = event_handle.clone();
-                        let dlg_window = event_window.clone();
+                        api.prevent_close();
 
-                        std::thread::spawn(move || {
-                            let choice = prompt_unsaved_changes_native(hwnd_raw);
-                            let state = dlg_handle.state::<AppState>();
-                            state.close_dialog_open.store(false, Ordering::SeqCst);
-
-                            match choice {
-                                UnsavedChoice::Save => {
-                                    let _ = dlg_window.emit("app:save-and-close", ());
-                                }
-                                UnsavedChoice::DontSave => {
-                                    state.force_quit.store(true, Ordering::SeqCst);
-                                    let _ = dlg_window.close();
-                                }
-                                UnsavedChoice::Cancel => {}
+                        #[cfg(windows)]
+                        {
+                            if state.close_dialog_open.swap(true, Ordering::SeqCst) {
+                                return;
                             }
-                        });
-                    }
 
-                    #[cfg(not(windows))]
-                    {
-                        let _ = event_window.emit("app:request-close-confirm", ());
+                            let hwnd_raw = event_window.hwnd().ok().map(|h| h.0 as isize);
+                            let dlg_handle = event_handle.clone();
+                            let dlg_window = event_window.clone();
+
+                            std::thread::spawn(move || {
+                                let choice = prompt_unsaved_changes_native(hwnd_raw);
+                                let state = dlg_handle.state::<AppState>();
+                                state.close_dialog_open.store(false, Ordering::SeqCst);
+
+                                match choice {
+                                    UnsavedChoice::Save => {
+                                        let _ = dlg_window.emit("app:save-and-close", ());
+                                    }
+                                    UnsavedChoice::DontSave => {
+                                        state.force_quit.store(true, Ordering::SeqCst);
+                                        let _ = dlg_window.close();
+                                    }
+                                    UnsavedChoice::Cancel => {}
+                                }
+                            });
+                        }
+
+                        #[cfg(not(windows))]
+                        {
+                            let _ = event_window.emit("app:request-close-confirm", ());
+                        }
                     }
-                }
-                _ => {}
-            });
+                    _ => {}
+                });
+            }
 
             Ok(())
         })
@@ -957,30 +1126,28 @@ pub fn run() {
         .expect("error while building Typecraft");
 
     app.run(|_app_handle, _event| {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "android"))]
         match _event {
             tauri::RunEvent::Opened { urls } => {
-                if let Some(path) = urls
-                    .into_iter()
-                    .filter_map(|u| u.to_file_path().ok())
-                    .find(|p| p.is_file())
-                {
-                    let normalized = normalize_path(&path);
+                if let Some(url) = urls.into_iter().next() {
+                    let fp = normalize_file_path(FilePath::Url(url));
+                    let (file_id, _) = file_path_to_id_and_title(&fp);
                     let state = _app_handle.state::<AppState>();
                     if state.initial_state_loaded.load(Ordering::SeqCst) {
                         if let Some(window) = _app_handle.get_webview_window("main") {
-                            let _ = window.unminimize();
-                            let _ = window.set_focus();
-                            let _ = window.emit(
-                                "app:open-external-file",
-                                normalized.to_string_lossy().to_string(),
-                            );
+                            #[cfg(desktop)]
+                            {
+                                let _ = window.unminimize();
+                                let _ = window.set_focus();
+                            }
+                            let _ = window.emit("app:open-external-file", file_id);
                         }
                     } else if let Ok(mut guard) = state.pending_file.lock() {
-                        *guard = Some(normalized);
+                        *guard = Some(fp);
                     }
                 }
             }
+            #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => {
                 if let Some(window) = _app_handle.get_webview_window("main") {
                     let _ = window.unminimize();
@@ -990,4 +1157,18 @@ pub fn run() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_android_content_uri_title() {
+        let fp = parse_file_path(
+            "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FMy%20Notes.md",
+        );
+        let (_, title) = file_path_to_id_and_title(&fp);
+        assert_eq!(title, "My Notes.md");
+    }
 }

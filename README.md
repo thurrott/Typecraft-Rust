@@ -1,15 +1,16 @@
 # Typecraft (Rust + Tauri v2)
 
-Cross-platform desktop **WYSIWYG Markdown Editor** for **Windows, macOS, and Linux**, combining live seamless formatting with distraction-free typography, powered by a compiled **Rust** backend and the OS native WebView via **Tauri v2**.
+Cross-platform **WYSIWYG Markdown Editor** for **Windows, macOS, Linux, Android, and iPadOS/iOS**, combining live seamless formatting with distraction-free typography, powered by a compiled **Rust** backend and each OS's native WebView via **Tauri v2**.
 
 ## Prerequisites
 
 - **Rust toolchain** (`rustup` / `cargo`)
-- **Tauri CLI** (`npx @tauri-apps/cli@2` or `cargo install tauri-cli`) for packaging installers
+- **Tauri CLI** (`npx @tauri-apps/cli@2` or `cargo install tauri-cli`)
 - **Platform SDKs:**
   - **Windows:** Visual Studio Build Tools (C++ / Windows SDK) + Edge WebView2 Runtime (built into Windows 11)
-  - **macOS:** Xcode Command Line Tools (`xcode-select --install`)
+  - **macOS & iPadOS/iOS:** Xcode + Command Line Tools (`xcode-select --install`)
   - **Linux (Ubuntu/Debian):** `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm`
+  - **Android:** JDK 17 + Android SDK & NDK (`ANDROID_HOME`, `NDK_HOME`)
 
 ## Running & Building Locally
 
@@ -41,20 +42,35 @@ npx @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg
 npx @tauri-apps/cli@2 build --bundles deb,rpm,appimage
 ```
 
+#### Android (`.apk` / `.aab`)
+```bash
+rustup target add aarch64-linux-android
+npx @tauri-apps/cli@2 android init --ci
+npx @tauri-apps/cli@2 android build --apk --target aarch64
+```
+
+#### iPad / iPhone (on macOS with Xcode)
+```bash
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+npx @tauri-apps/cli@2 ios init
+npx @tauri-apps/cli@2 ios dev --open
+```
+
 ## Automated Multi-OS Builds (GitHub Actions)
 
 The included workflow at `.github/workflows/build.yml` automatically builds installers for:
 - **Windows** x64 & ARM64 (`.exe` NSIS)
-- **macOS** Universal — Apple Silicon + Intel (`.dmg`, signed & notarized when Apple secrets are configured)
+- **macOS** Universal — Apple Silicon + Intel (`.dmg`, signed & Apple-notarized via Apple Developer secrets)
 - **Linux** x64 (`.deb`, `.rpm`, `.AppImage`)
+- **Android** ARM64 (`.apk`, signed with your `ANDROID_KEYSTORE_*` secrets if configured, or a self-signed keystore for sideloading)
 
-Push to `main`, trigger **Actions -> Build & Release Typecraft -> Run workflow**, or push a version tag (e.g. `git tag v1.0.1 && git push origin v1.0.1`) to create a draft GitHub Release with all installers attached.
+Push to `main`, trigger **Actions -> Build & Release Typecraft -> Run workflow**, or push a version tag (e.g. `git tag v1.0.3 && git push origin v1.0.3`) to publish a GitHub Release with all installers attached.
 
 ## Architecture
 
-- **`src-tauri/src/`** — Cross-platform Rust backend:
-  - `lib.rs` — Tauri v2 host, single-instance lock, multi-monitor window bounds persistence, native OS drag-and-drop, macOS native menu & `RunEvent::Opened` file-open handling, unsaved-changes close confirmation (native Win32 `TaskDialogIndirect` on Windows; themed Material modal on macOS/Linux), clipboard, and IPC commands
+- **`src-tauri/src/`** — Cross-platform Rust backend (desktop + mobile):
+  - `lib.rs` — Tauri v2 host, `tauri-plugin-fs` unified file I/O (desktop paths, Android `content://` URIs, iOS security-scoped Files URLs), desktop single-instance lock & window bounds persistence, macOS native menu & `RunEvent::Opened` file-open handling, unsaved-changes close confirmation, clipboard, and IPC commands
   - `prefs.rs` — Atomic JSON preferences and recent documents persistence
   - `html_export.rs` — Standalone HTML export generator and sample Welcome document
-  - `pdf_export.rs` — Silent native WebView2 `ICoreWebView2_7::PrintToPdf` on Windows; formatted print/Save-as-PDF preview window (`print.html`) on macOS and Linux
-- **`frontend/`** — Zero-bundler vanilla HTML/CSS/JS UI and `contenteditable` WYSIWYG Markdown editor (`tauri-bridge.js` adapts `window.typecraftAPI` to Tauri v2 `invoke` / `listen`), embedded directly into the native binary.
+  - `pdf_export.rs` — Silent native WebView2 `ICoreWebView2_7::PrintToPdf` on Windows; formatted print/Save-as-PDF window (`print.html`) on macOS & Linux; inline native print on Android & iPadOS/iOS
+- **`frontend/`** — Zero-bundler vanilla HTML/CSS/JS UI and `contenteditable` WYSIWYG Markdown editor (`tauri-bridge.js`, safe-area insets, and `visualViewport` software-keyboard resizing), embedded directly into the native binary.

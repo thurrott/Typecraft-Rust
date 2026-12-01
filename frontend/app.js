@@ -805,6 +805,12 @@
     if (!res || res.canceled) return;
     if (res.error) {
       showToast(res.error);
+    } else if (res.useInlinePrint) {
+      if (editorFrame.contentWindow && editorFrame.contentWindow.print) {
+        editorFrame.contentWindow.print();
+      } else {
+        window.print();
+      }
     } else if (res.openedPrintDialog) {
       showToast('Opened print dialog — choose Save as PDF', 3500);
     } else {
@@ -1352,6 +1358,17 @@
     if (editorFrame.contentWindow && editorFrame.contentWindow.editor && !isEditorReady) {
       attachEditorBridge();
     }
+  }
+
+  // Keep app layout above on-screen software keyboard on Android & iPadOS/iOS
+  if (window.visualViewport) {
+    const appRoot = document.getElementById('app-root');
+    const syncViewportHeight = () => {
+      if (appRoot && window.visualViewport.height > 0) {
+        appRoot.style.height = `${window.visualViewport.height}px`;
+      }
+    };
+    window.visualViewport.addEventListener('resize', syncViewportHeight);
   }
 
   init();
