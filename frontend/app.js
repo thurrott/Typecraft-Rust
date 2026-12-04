@@ -1340,7 +1340,21 @@
   // --- Bootstrap ---
 
   async function init() {
-    const initial = await api.getInitialState();
+    let initial = null;
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        initial = await api.getInitialState();
+        if (initial) break;
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 80 * (attempt + 1)));
+      }
+    }
+    if (!initial) {
+      throw lastErr || new Error('Failed to load initial state');
+    }
+
     const prefs = initial.prefs || {};
     state.theme = prefs.theme || 'default';
     state.font = prefs.font || 'sans';
@@ -1390,5 +1404,15 @@
     window.visualViewport.addEventListener('resize', syncViewportHeight);
   }
 
-  init();
+  const startApp = () => {
+    init().catch((err) => {
+      console.error('Typecraft init failed:', err);
+    });
+  };
+
+  if (document.readyState === 'complete') {
+    startApp();
+  } else {
+    window.addEventListener('load', startApp, { once: true });
+  }
 })();

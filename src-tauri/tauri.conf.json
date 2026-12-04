@@ -41,6 +41,10 @@
     "macOS": {
       "minimumSystemVersion": "10.15"
     },
+    "iOS": {
+      "developmentTeam": "9H5LKYSPN5",
+      "minimumSystemVersion": "15.0"
+    },
     "linux": {
       "deb": {
         "depends": []

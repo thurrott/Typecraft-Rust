@@ -2,7 +2,7 @@ mod html_export;
 mod pdf_export;
 mod prefs;
 
-use html_export::{generate_standalone_html, strip_markdown_ext, SAMPLE_DOCUMENT};
+use html_export::{generate_standalone_html, sample_document, strip_markdown_ext};
 use prefs::{
     add_recent_document, load_prefs, normalize_path, save_prefs as persist_prefs, PartialPrefs,
     Prefs, RecentDocument,
@@ -26,6 +26,8 @@ use tauri::Emitter;
 use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::{DialogExt, FilePath};
+#[cfg(target_os = "ios")]
+use tauri_plugin_dialog::FileAccessMode;
 use tauri_plugin_fs::{FsExt, OpenOptions};
 use tauri_plugin_opener::OpenerExt;
 
@@ -190,6 +192,9 @@ fn percent_decode_segment(input: &str) -> String {
 fn parse_file_path(raw: &str) -> FilePath {
     if raw.contains("://") {
         if let Ok(url) = tauri::Url::parse(raw) {
+            // Keep file:// URLs intact on iOS so tauri-plugin-fs invokes
+            // startAccessingSecurityScopedResource() for Files / iCloud Drive documents.
+            #[cfg(not(target_os = "ios"))]
             if url.scheme() == "file" {
                 if let Ok(path) = url.to_file_path() {
                     return FilePath::Path(normalize_path(&path));
@@ -205,6 +210,7 @@ fn normalize_file_path(fp: FilePath) -> FilePath {
     match fp {
         FilePath::Path(p) => FilePath::Path(normalize_path(&p)),
         FilePath::Url(u) => {
+            #[cfg(not(target_os = "ios"))]
             if u.scheme() == "file" {
                 if let Ok(p) = u.to_file_path() {
                     return FilePath::Path(normalize_path(&p));
@@ -512,7 +518,7 @@ fn get_initial_state(app: AppHandle, state: State<'_, AppState>) -> InitialState
         sample_document: DocumentPayload {
             file_path: None,
             title: "Welcome.md".to_string(),
-            content: SAMPLE_DOCUMENT.to_string(),
+            content: sample_document(),
         },
     }
 }
@@ -534,6 +540,11 @@ async fn open_dialog(
     #[cfg(desktop)]
     {
         builder = builder.set_parent(&window);
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        builder = builder.set_file_access_mode(FileAccessMode::Scoped);
     }
 
     builder.pick_file(move |file| {
@@ -1180,6 +1191,16 @@ mod tests {
             "content://com.android.externalstorage.documents/document/primary%3ADocuments%2FMy%20Notes.md",
         );
         let (_, title) = file_path_to_id_and_title(&fp);
+        assert_eq!(title, "My Notes.md");
+    }
+
+    #[test]
+    fn decodes_ios_file_url_title() {
+        let url = tauri::Url::parse(
+            "file:///private/var/mobile/Library/Mobile%20Documents/com~apple~CloudDocs/My%20Notes.md",
+        )
+        .unwrap();
+        let (_, title) = file_path_to_id_and_title(&FilePath::Url(url));
         assert_eq!(title, "My Notes.md");
     }
 }

@@ -1,35 +1,58 @@
-pub const SAMPLE_DOCUMENT: &str = r#"# Welcome to Typecraft
+pub fn sample_document() -> String {
+    #[cfg(target_os = "ios")]
+    let intro = "A distraction-free **WYSIWYG Markdown Editor** for iPad and iPhone, bringing together live seamless formatting and clean, focused typography.";
+    #[cfg(target_os = "macos")]
+    let intro = "A distraction-free **WYSIWYG Markdown Editor** for macOS, bringing together live seamless formatting and clean, focused typography.";
+    #[cfg(target_os = "windows")]
+    let intro = "A desktop-class **WYSIWYG Markdown Editor** for Windows, bringing together live seamless formatting and clean, focused typography.";
+    #[cfg(target_os = "android")]
+    let intro = "A distraction-free **WYSIWYG Markdown Editor** for Android, bringing together live seamless formatting and clean, focused typography.";
+    #[cfg(not(any(
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "android"
+    )))]
+    let intro = "A desktop-class **WYSIWYG Markdown Editor**, bringing together live seamless formatting and clean, focused typography.";
 
-A desktop-class **WYSIWYG Markdown Editor** for Windows, bringing together the live seamless formatting of **Typora** and the distraction-free typography of **iA Writer**.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let mod_key = "Cmd";
+    #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+    let mod_key = "Ctrl";
+
+    format!(
+        r#"# Welcome to Typecraft
+
+{intro}
 
 ---
 
 ## 🚀 Live Markdown Features
 
-As you type Markdown syntax, elements transform into rendered desktop typography in real time.
+As you type Markdown syntax, elements transform into rendered typography in real time.
 
 ### 1. Interactive Task Lists
-- [x] Desktop keyboard shortcut integration
+- [x] Hardware keyboard shortcut integration
 - [x] Fluid WYSIWYG inline formatting
 - [ ] Write chapter 1 of my new book
 - [ ] Review document outline in sidebar
 
-### 2. Typora-Style Tables
+### 2. Live Markdown Tables
 
 | Shortcut | Action | Description |
 |---|---|---|
-| `Ctrl+B` | Bold | Emphasize selected text |
-| `Ctrl+I` | Italic | Italicize text |
-| `Ctrl+1..6` | Heading | Convert to H1 through H6 |
-| `Ctrl+S` | Save | Save document to disk |
-| `Ctrl+F` | Find | Search text inside document |
+| `{mod_key}+B` | Bold | Emphasize selected text |
+| `{mod_key}+I` | Italic | Italicize text |
+| `{mod_key}+1..6` | Heading | Convert to H1 through H6 |
+| `{mod_key}+S` | Save | Save document |
+| `{mod_key}+F` | Find | Search text inside document |
 
 ### 3. LaTeX Math Expressions
 
 Block equations render beautifully:
 
 $$
-f(x) = \int_{-\infty}^{\infty} \hat{f}(\xi)\,e^{2 \pi i \xi x}\,d\xi
+f(x) = \int_{{-\infty}}^{{\infty}} \hat{{f}}(\xi)\,e^{{2 \pi i \xi x}}\,d\xi
 $$
 
 Inline equations like $E = mc^2$ and $a^2 + b^2 = c^2$ flow with your paragraphs.
@@ -37,10 +60,10 @@ Inline equations like $E = mc^2$ and $a^2 + b^2 = c^2$ flow with your paragraphs
 ### 4. Code Blocks with Syntax
 
 ```kotlin
-fun calculateReadingTime(words: Int): Int {
+fun calculateReadingTime(words: Int): Int {{
     val wordsPerMinute = 200
     return Math.ceil(words.toDouble() / wordsPerMinute).toInt()
-}
+}}
 ```
 
 > "Simplicity is about subtracting the obvious and adding the meaningful."  
@@ -48,19 +71,21 @@ fun calculateReadingTime(words: Int): Int {
 
 ---
 
-## ⌨️ Desktop Shortcuts
+## ⌨️ Keyboard Shortcuts
 
-Typecraft is built for desktop workflows and hardware keyboards:
-- **Ctrl + B**: Bold
-- **Ctrl + I**: Italic
-- **Ctrl + K**: Insert link
-- **Ctrl + 1..6**: Set Heading 1 to 6
-- **Ctrl + 0**: Normal text paragraph
-- **Ctrl + S**: Save file
-- **Ctrl + O**: Open document
-- **Ctrl + N**: New document
+Typecraft supports full keyboard workflows on desktop and hardware keyboards:
+- **{mod_key} + B**: Bold
+- **{mod_key} + I**: Italic
+- **{mod_key} + K**: Insert link
+- **{mod_key} + 1..6**: Set Heading 1 to 6
+- **{mod_key} + 0**: Normal text paragraph
+- **{mod_key} + S**: Save file
+- **{mod_key} + O**: Open document
+- **{mod_key} + N**: New document
 - **Tab / Shift+Tab**: Indent or outdent lists
-- **Focus Mode**: Access from the menu to dim all inactive paragraphs!"#;
+- **Focus Mode**: Access from the menu to dim all inactive paragraphs!"#
+    )
+}
 
 pub fn generate_standalone_html(title: &str, body_html: &str) -> String {
     let raw_title = if title.is_empty() { "Document" } else { title };
@@ -176,6 +201,21 @@ mod tests {
         assert!(html.contains("<title>A &lt;B&gt; &amp; &quot;C&quot;</title>"));
         assert!(html.contains("<h1>Hello</h1>"));
         assert!(html.starts_with("<!DOCTYPE html>"));
+    }
+
+    #[test]
+    fn sample_document_is_platform_appropriate() {
+        let doc = sample_document();
+        assert!(doc.starts_with("# Welcome to Typecraft"));
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            assert!(doc.contains("`Cmd+B`"));
+            assert!(!doc.contains("Windows"));
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        {
+            assert!(doc.contains("`Ctrl+B`"));
+        }
     }
 }
 

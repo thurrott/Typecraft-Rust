@@ -52,9 +52,23 @@ cargo tauri android build --apk --target aarch64 x86_64
 
 #### iPad / iPhone (on macOS with Xcode)
 ```bash
-rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-npx @tauri-apps/cli@2 ios init
-npx @tauri-apps/cli@2 ios dev --open
+# Prerequisites (once per Mac)
+brew install cocoapods xcodegen
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+npm install -g @tauri-apps/cli@2
+
+# Initialize Xcode project & apply App Store / iPad multitasking / Markdown Files config
+tauri ios init --ci --skip-targets-install
+node scripts/configure-ios.mjs
+
+# Run on an iPad or iPhone Simulator (or open in Xcode)
+tauri ios dev
+# Or build a standalone Simulator bundle:
+tauri ios build --debug --target aarch64-sim --no-sign
+
+# Build & export signed IPA for App Store Connect / TestFlight
+# (Optionally set IOS_BUILD_NUMBER=2 before configure-ios.mjs or pass --build-number)
+tauri ios build --export-method app-store-connect
 ```
 
 ## Automated Multi-OS Builds (GitHub Actions)
