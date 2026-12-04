@@ -1393,15 +1393,22 @@
     }
   }
 
-  // Keep app layout above on-screen software keyboard on Android & iPadOS/iOS
+  // Keep app layout above on-screen software keyboard and adapt cleanly on fold/unfold/rotation
   if (window.visualViewport) {
     const appRoot = document.getElementById('app-root');
     const syncViewportHeight = () => {
-      if (appRoot && window.visualViewport.height > 0) {
-        appRoot.style.height = `${window.visualViewport.height}px`;
+      if (!appRoot) return;
+      const vvHeight = window.visualViewport.height;
+      const layoutHeight = window.innerHeight;
+      if (vvHeight > 0 && layoutHeight > 0 && layoutHeight - vvHeight > 80) {
+        appRoot.style.height = `${vvHeight}px`;
+      } else {
+        appRoot.style.height = '';
       }
     };
     window.visualViewport.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('resize', syncViewportHeight);
+    window.addEventListener('orientationchange', syncViewportHeight);
   }
 
   const startApp = () => {

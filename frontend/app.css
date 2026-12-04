@@ -114,21 +114,18 @@ html, body {
   flex-direction: column;
   width: 100%;
   height: 100%;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
+  background-color: var(--ui-surface);
   -webkit-tap-highlight-color: transparent;
 }
 
 /* --- Top MaterialToolbar (56dp) --- */
 #toolbar {
-  height: 56px;
-  min-height: 56px;
+  height: calc(56px + env(safe-area-inset-top, 0px));
+  min-height: calc(56px + env(safe-area-inset-top, 0px));
   background-color: var(--ui-surface);
   display: flex;
   align-items: center;
-  padding: 0 8px 0 8px;
+  padding: env(safe-area-inset-top, 0px) calc(8px + env(safe-area-inset-right, 0px)) 0 calc(8px + env(safe-area-inset-left, 0px));
   gap: 4px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
   z-index: 20;
@@ -310,6 +307,8 @@ html, body {
   background-color: var(--ui-surface);
   display: flex;
   align-items: center;
+  margin-left: env(safe-area-inset-left, 0px);
+  margin-right: env(safe-area-inset-right, 0px);
   padding: 0 8px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -404,7 +403,7 @@ html, body {
   border-bottom: 1px solid var(--ui-divider);
   display: flex;
   align-items: center;
-  padding: 0 12px;
+  padding: 0 calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
   gap: 2px;
   transition: background-color 0.2s ease;
 }
@@ -459,6 +458,9 @@ html, body {
   width: 100%;
   position: relative;
   display: flex;
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  background-color: var(--ui-bg);
 }
 
 #editorFrame {
@@ -470,12 +472,12 @@ html, body {
 
 /* --- Status Bar (28dp) --- */
 #statusBar {
-  height: 28px;
-  min-height: 28px;
+  height: calc(28px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(28px + env(safe-area-inset-bottom, 0px));
   background-color: var(--ui-surface);
   display: flex;
   align-items: center;
-  padding: 0 16px;
+  padding: 0 calc(16px + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) calc(16px + env(safe-area-inset-left, 0px));
   font-size: 11px;
   color: var(--ui-text-secondary);
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -521,6 +523,7 @@ html, body {
   max-width: 85vw;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
   background-color: var(--ui-surface);
   display: flex;
   flex-direction: column;
