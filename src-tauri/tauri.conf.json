@@ -43,7 +43,8 @@
     },
     "iOS": {
       "developmentTeam": "9H5LKYSPN5",
-      "minimumSystemVersion": "15.0"
+      "minimumSystemVersion": "15.0",
+      "bundleVersion": "2"
     },
     "linux": {
       "deb": {

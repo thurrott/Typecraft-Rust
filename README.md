@@ -67,7 +67,7 @@ tauri ios dev
 tauri ios build --debug --target aarch64-sim --no-sign
 
 # Build & export signed IPA for App Store Connect / TestFlight
-# (Optionally set IOS_BUILD_NUMBER=2 before configure-ios.mjs or pass --build-number)
+# (Bump bundle.iOS.bundleVersion in src-tauri/tauri.conf.json before each upload)
 tauri ios build --export-method app-store-connect
 ```
 

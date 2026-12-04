@@ -23,7 +23,8 @@ const rootDir = process.cwd();
 const tauriConfPath = path.join(rootDir, 'src-tauri', 'tauri.conf.json');
 const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf-8'));
 const version = tauriConf.version || '1.0.0';
-const buildNumber = process.env.IOS_BUILD_NUMBER || version;
+const buildNumber =
+  process.env.IOS_BUILD_NUMBER || tauriConf.bundle?.iOS?.bundleVersion || version;
 const productName = tauriConf.productName || 'Typecraft';
 
 const appleRoot = path.join(rootDir, 'src-tauri', 'gen', 'apple');
