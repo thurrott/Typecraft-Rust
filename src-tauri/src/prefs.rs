@@ -50,6 +50,8 @@ pub struct Prefs {
     #[serde(default = "default_true")]
     pub show_formatting_toolbar: bool,
     #[serde(default)]
+    pub source_mode: bool,
+    #[serde(default)]
     pub is_maximized: bool,
     #[serde(default)]
     pub recent_documents: Vec<RecentDocument>,
@@ -77,6 +79,7 @@ impl Default for Prefs {
             focus_mode: false,
             typewriter_mode: false,
             show_formatting_toolbar: true,
+            source_mode: false,
             is_maximized: false,
             recent_documents: Vec::new(),
             window_bounds: WindowBounds::default(),
@@ -92,6 +95,7 @@ pub struct PartialPrefs {
     pub focus_mode: Option<bool>,
     pub typewriter_mode: Option<bool>,
     pub show_formatting_toolbar: Option<bool>,
+    pub source_mode: Option<bool>,
     pub is_maximized: Option<bool>,
     pub recent_documents: Option<Vec<RecentDocument>>,
     pub window_bounds: Option<WindowBounds>,
@@ -113,6 +117,9 @@ impl Prefs {
         }
         if let Some(v) = partial.show_formatting_toolbar {
             self.show_formatting_toolbar = v;
+        }
+        if let Some(v) = partial.source_mode {
+            self.source_mode = v;
         }
         if let Some(v) = partial.is_maximized {
             self.is_maximized = v;

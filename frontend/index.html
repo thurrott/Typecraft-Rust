@@ -30,6 +30,9 @@
         <button id="actionOutline" class="icon-btn" title="Table of Contents" aria-label="Table of Contents">
           <svg viewBox="0 0 24 24"><path d="M3,9h14V7H3v2zm0,4h14v-2H3v2zm0,4h14v-2H3v2zm16,0h2v-2h-2v2zm0,-10v2h2V7h-2zm0,6h2v-2h-2v2z"/></svg>
         </button>
+        <button id="actionSourceMode" class="icon-btn" title="Toggle Markdown Source Mode (Ctrl+/)" aria-label="Toggle Markdown Source Mode" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M9.4,16.6L4.8,12l4.6,-4.6L8,6l-6,6 6,6 1.4,-1.4zm5.2,0l4.6,-4.6 -4.6,-4.6L16,6l6,6 -6,6 -1.4,-1.4z"/></svg>
+        </button>
         <div class="overflow-wrapper">
           <button id="actionOverflow" class="icon-btn" title="More options" aria-label="More options" aria-haspopup="true" aria-expanded="false">
             <svg viewBox="0 0 24 24"><path d="M12,8c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2zm0,2c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2zm0,6c-1.1,0 -2,0.9 -2,2s0.9,2 2,2 2,-0.9 2,-2 -0.9,-2 -2,-2z"/></svg>
@@ -37,6 +40,13 @@
 
           <!-- Overflow Popup Menu (matches res/menu/main_menu.xml) -->
           <div id="overflowMenu" class="popup-menu hidden" role="menu">
+            <button class="menu-item checkable" id="menuSourceMode" role="menuitemcheckbox" aria-checked="false">
+              <span>Source Mode</span>
+              <span class="menu-right-group">
+                <span class="menu-shortcut" id="menuSourceModeShortcut">Ctrl+/</span>
+                <span class="menu-checkbox" aria-hidden="true"></span>
+              </span>
+            </button>
             <button class="menu-item checkable" id="menuFocusMode" role="menuitemcheckbox" aria-checked="false">
               <span>Focus Mode</span>
               <span class="menu-checkbox" aria-hidden="true"></span>
@@ -190,6 +200,7 @@
     <!-- Bottom Status Bar (matches activity_main.xml) -->
     <footer id="statusBar" role="contentinfo">
       <div id="tvStats">0 words &nbsp;&bull;&nbsp; 0 chars &nbsp;&bull;&nbsp; 0 min read</div>
+      <button id="tvEditorMode" class="status-mode-btn" type="button" title="Toggle WYSIWYG / Markdown Source Mode (Ctrl+/)">WYSIWYG</button>
       <div id="tvCursorPos">Ln 1, Col 1</div>
       <div id="tvSaveStatus">Saved</div>
     </footer>

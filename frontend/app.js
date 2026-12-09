@@ -7,6 +7,7 @@
   const editorFrame = document.getElementById('editorFrame');
   const toolbarTitle = document.getElementById('toolbarTitle');
   const tvStats = document.getElementById('tvStats');
+  const tvEditorMode = document.getElementById('tvEditorMode');
   const tvCursorPos = document.getElementById('tvCursorPos');
   const tvSaveStatus = document.getElementById('tvSaveStatus');
 
@@ -16,9 +17,12 @@
   const actionSave = document.getElementById('actionSave');
   const actionSearch = document.getElementById('actionSearch');
   const actionOutline = document.getElementById('actionOutline');
+  const actionSourceMode = document.getElementById('actionSourceMode');
   const actionOverflow = document.getElementById('actionOverflow');
   const overflowMenu = document.getElementById('overflowMenu');
 
+  const menuSourceMode = document.getElementById('menuSourceMode');
+  const menuSourceModeShortcut = document.getElementById('menuSourceModeShortcut');
   const menuFocusMode = document.getElementById('menuFocusMode');
   const menuTypewriterMode = document.getElementById('menuTypewriterMode');
   const menuFormattingToolbar = document.getElementById('menuFormattingToolbar');
@@ -69,6 +73,7 @@
     focusMode: false,
     typewriterMode: false,
     showFormattingToolbar: true,
+    sourceMode: false,
     recentDocuments: []
   };
 
@@ -176,6 +181,29 @@
     formattingToolbar.classList.toggle('hidden', !state.showFormattingToolbar);
     menuFormattingToolbar.setAttribute('aria-checked', String(state.showFormattingToolbar));
     if (persist) api.savePrefs({ showFormattingToolbar: state.showFormattingToolbar });
+  }
+
+  function applySourceMode(enabled, persist = true, showFeedback = false) {
+    state.sourceMode = !!enabled;
+    if (actionSourceMode) {
+      actionSourceMode.classList.toggle('active', state.sourceMode);
+      actionSourceMode.setAttribute('aria-pressed', String(state.sourceMode));
+    }
+    if (menuSourceMode) {
+      menuSourceMode.setAttribute('aria-checked', String(state.sourceMode));
+    }
+    if (tvEditorMode) {
+      tvEditorMode.textContent = state.sourceMode ? 'Markdown' : 'WYSIWYG';
+      tvEditorMode.classList.toggle('source-active', state.sourceMode);
+    }
+    const ed = getEditorApi();
+    if (ed && ed.setSourceMode) {
+      ed.setSourceMode(state.sourceMode);
+    }
+    if (persist) api.savePrefs({ sourceMode: state.sourceMode });
+    if (showFeedback) {
+      showToast(state.sourceMode ? 'Markdown Source Mode' : 'WYSIWYG Mode', 1800);
+    }
   }
 
   // --- Outline & Recent Files Rendering ---
@@ -641,6 +669,12 @@
   function getCleanExportHtml() {
     const edDoc = editorFrame.contentDocument;
     if (!edDoc) return '';
+    const ed = getEditorApi();
+    if (state.sourceMode && ed && ed.getRenderedHtml) {
+      const temp = edDoc.createElement('div');
+      temp.innerHTML = ed.getRenderedHtml();
+      return serializeContainerBlocks(temp, '');
+    }
     const editorEl = edDoc.getElementById('editor');
     if (!editorEl) return '';
     return serializeContainerBlocks(editorEl, '');
@@ -650,6 +684,18 @@
     const edWin = editorFrame.contentWindow;
     const edDoc = editorFrame.contentDocument;
     if (!edWin || !edDoc) return '';
+
+    if (state.sourceMode) {
+      const srcEl = edDoc.getElementById('source-editor');
+      const ed = getEditorApi();
+      if (!srcEl || !ed || !ed.markdownToHtml) return '';
+      const selectedMd = srcEl.value.slice(srcEl.selectionStart, srcEl.selectionEnd);
+      if (!selectedMd.trim()) return '';
+      const temp = edDoc.createElement('div');
+      temp.innerHTML = ed.markdownToHtml(selectedMd);
+      return serializeContainerBlocks(temp, '');
+    }
+
     const editorEl = edDoc.getElementById('editor');
     if (!editorEl) return '';
 
@@ -932,8 +978,13 @@
   function focusEditor() {
     try {
       editorFrame.focus();
+      const ed = getEditorApi();
+      if (ed && ed.focus) {
+        ed.focus();
+        return;
+      }
       const edDoc = editorFrame.contentDocument;
-      const el = edDoc && edDoc.getElementById('editor');
+      const el = edDoc && edDoc.getElementById(state.sourceMode ? 'source-editor' : 'editor');
       if (el) el.focus();
     } catch {
       // ignore
@@ -990,6 +1041,10 @@
 
       requestInsertLink(selectedText) {
         showInsertLinkDialog(selectedText);
+      },
+
+      requestToggleSourceMode() {
+        applySourceMode(!state.sourceMode, true, true);
       }
     };
 
@@ -1046,11 +1101,12 @@
 
     isEditorReady = true;
 
-    // Apply saved theme, font, focus/typewriter modes
+    // Apply saved theme, font, focus/typewriter/source modes
     applyTheme(state.theme, false);
     applyFont(state.font, false);
     applyFocusMode(state.focusMode, false);
     applyTypewriterMode(state.typewriterMode, false);
+    applySourceMode(state.sourceMode, false);
 
     // Load pending document content
     if (pendingContent !== null && win.editor) {
@@ -1075,6 +1131,26 @@
   actionOpen.addEventListener('click', openDocumentPicker);
   actionSave.addEventListener('click', () => saveCurrentDocument());
   actionSearch.addEventListener('click', () => toggleSearchBar());
+
+  if (actionSourceMode) {
+    actionSourceMode.addEventListener('mousedown', (e) => e.preventDefault());
+    actionSourceMode.addEventListener('click', () => {
+      applySourceMode(!state.sourceMode, true, true);
+    });
+  }
+
+  if (tvEditorMode) {
+    tvEditorMode.addEventListener('click', () => {
+      applySourceMode(!state.sourceMode, true, true);
+    });
+  }
+
+  if (menuSourceMode) {
+    menuSourceMode.addEventListener('click', () => {
+      applySourceMode(!state.sourceMode, true, true);
+      closeOverflowMenu();
+    });
+  }
 
   actionOverflow.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1144,7 +1220,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.3 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.4 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
@@ -1257,7 +1333,10 @@
 
     if (e.ctrlKey || e.metaKey) {
       const key = e.key.toLowerCase();
-      if (key === 's' && e.shiftKey) {
+      if (key === '/' && !e.shiftKey) {
+        e.preventDefault();
+        applySourceMode(!state.sourceMode, true, true);
+      } else if (key === 's' && e.shiftKey) {
         e.preventDefault();
         saveCurrentDocument({ forceSaveAs: true });
       } else if (key === 'c' && e.shiftKey) {
@@ -1361,6 +1440,14 @@
     state.focusMode = !!prefs.focusMode;
     state.typewriterMode = !!prefs.typewriterMode;
     state.showFormattingToolbar = prefs.showFormattingToolbar !== false;
+    state.sourceMode = !!prefs.sourceMode;
+
+    // Platform-appropriate shortcut hint for Source Mode toggle
+    const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
+    const sourceShortcutLabel = isApple ? '⌘/' : 'Ctrl+/';
+    if (menuSourceModeShortcut) menuSourceModeShortcut.textContent = sourceShortcutLabel;
+    if (actionSourceMode) actionSourceMode.title = `Toggle Markdown Source Mode (${sourceShortcutLabel})`;
+    if (tvEditorMode) tvEditorMode.title = `Toggle WYSIWYG / Markdown Source Mode (${sourceShortcutLabel})`;
 
     renderRecentFiles(prefs.recentDocuments || []);
     applyTheme(state.theme, false);
@@ -1368,6 +1455,7 @@
     applyFocusMode(state.focusMode, false);
     applyTypewriterMode(state.typewriterMode, false);
     applyFormattingToolbar(state.showFormattingToolbar, false);
+    applySourceMode(state.sourceMode, false);
 
     if (initial.initialFile) {
       loadDocument(initial.initialFile);

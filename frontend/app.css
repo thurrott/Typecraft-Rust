@@ -172,10 +172,27 @@ html, body {
   background-color: var(--ui-active);
 }
 
+.icon-btn.active {
+  background-color: var(--ui-tonal-bg);
+  color: var(--ui-tonal-text);
+}
+
 .icon-btn svg {
   width: 22px;
   height: 22px;
   fill: currentColor;
+}
+
+@media (max-width: 480px) {
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .icon-btn svg {
+    width: 20px;
+    height: 20px;
+  }
 }
 
 /* --- Overflow Popup Menu --- */
@@ -225,6 +242,13 @@ html, body {
   height: 1px;
   background-color: var(--ui-divider);
   margin: 4px 0;
+}
+
+.menu-right-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .menu-shortcut {
@@ -493,6 +517,33 @@ html, body {
 #tvCursorPos {
   margin-right: 16px;
   white-space: nowrap;
+}
+
+.status-mode-btn {
+  border: 1px solid var(--ui-divider);
+  background: transparent;
+  color: var(--ui-text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 1px 7px;
+  border-radius: 10px;
+  margin-right: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.status-mode-btn:hover {
+  background-color: var(--ui-hover);
+  color: var(--ui-text-primary);
+}
+
+.status-mode-btn.source-active {
+  background-color: var(--ui-tonal-bg);
+  color: var(--ui-tonal-text);
+  border-color: transparent;
 }
 
 #tvSaveStatus {

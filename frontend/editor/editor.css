@@ -12,7 +12,23 @@
   --table-stripe: #f6f8fa;
   --table-header: #f1f5f9;
   --selection-bg: #b4d5fe;
+  --source-selection-bg: rgba(37, 99, 235, 0.22);
   --mark-bg: #fef08a;
+  --syn-heading: #1d4ed8;
+  --syn-punct: #94a3b8;
+  --syn-bold: #0f172a;
+  --syn-italic: #334155;
+  --syn-code: #be185d;
+  --syn-code-bg: rgba(15, 23, 42, 0.06);
+  --syn-fence: #0f766e;
+  --syn-lang: #0369a1;
+  --syn-quote: #475569;
+  --syn-list: #2563eb;
+  --syn-link-text: #2563eb;
+  --syn-link-url: #0d9488;
+  --syn-math: #7c3aed;
+  --syn-hr: #94a3b8;
+  --syn-strike: #64748b;
   --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
   --font-size: 17px;
   --line-height: 1.7;
@@ -32,7 +48,23 @@ body[data-theme="sepia"] {
   --table-stripe: #eee9dc;
   --table-header: #e6dfce;
   --selection-bg: #fed7aa;
+  --source-selection-bg: rgba(217, 119, 6, 0.24);
   --mark-bg: #fef3c7;
+  --syn-heading: #b45309;
+  --syn-punct: #a69c8e;
+  --syn-bold: #2c2620;
+  --syn-italic: #5c5349;
+  --syn-code: #9f1239;
+  --syn-code-bg: rgba(67, 62, 56, 0.08);
+  --syn-fence: #0f766e;
+  --syn-lang: #b45309;
+  --syn-quote: #78716c;
+  --syn-list: #d97706;
+  --syn-link-text: #c2410c;
+  --syn-link-url: #0f766e;
+  --syn-math: #7c3aed;
+  --syn-hr: #a69c8e;
+  --syn-strike: #827b72;
 }
 
 body[data-theme="dark"] {
@@ -49,7 +81,23 @@ body[data-theme="dark"] {
   --table-stripe: #26272e;
   --table-header: #282932;
   --selection-bg: #0369a1;
+  --source-selection-bg: rgba(56, 189, 248, 0.28);
   --mark-bg: #854d0e;
+  --syn-heading: #7dd3fc;
+  --syn-punct: #64748b;
+  --syn-bold: #f8fafc;
+  --syn-italic: #cbd5e1;
+  --syn-code: #f472b6;
+  --syn-code-bg: rgba(148, 163, 184, 0.14);
+  --syn-fence: #34d399;
+  --syn-lang: #38bdf8;
+  --syn-quote: #94a3b8;
+  --syn-list: #38bdf8;
+  --syn-link-text: #60a5fa;
+  --syn-link-url: #2dd4bf;
+  --syn-math: #c084fc;
+  --syn-hr: #64748b;
+  --syn-strike: #94a3b8;
 }
 
 body[data-theme="monochrome"] {
@@ -66,7 +114,23 @@ body[data-theme="monochrome"] {
   --table-stripe: #f7f7f7;
   --table-header: #eeeeee;
   --selection-bg: #dddddd;
+  --source-selection-bg: rgba(17, 17, 17, 0.16);
   --mark-bg: #e5e5e5;
+  --syn-heading: #000000;
+  --syn-punct: #888888;
+  --syn-bold: #000000;
+  --syn-italic: #333333;
+  --syn-code: #222222;
+  --syn-code-bg: rgba(0, 0, 0, 0.06);
+  --syn-fence: #444444;
+  --syn-lang: #333333;
+  --syn-quote: #555555;
+  --syn-list: #111111;
+  --syn-link-text: #111111;
+  --syn-link-url: #555555;
+  --syn-math: #222222;
+  --syn-hr: #888888;
+  --syn-strike: #666666;
 }
 
 body[data-font="mono"] {
@@ -372,4 +436,173 @@ body.focus-mode #editor > *.focus-active {
   color: var(--text-muted);
   pointer-events: none;
   font-style: italic;
+}
+
+/* --- Plain-Text Markdown Source Mode with Syntax Highlighting --- */
+
+#editor.hidden,
+#source-container.hidden {
+  display: none;
+}
+
+#source-container {
+  display: grid;
+  position: relative;
+  min-height: 500px;
+}
+
+#source-highlight,
+#source-editor {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-height: 500px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  border-radius: 0;
+  font-family: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace;
+  font-size: 15.5px;
+  line-height: 1.72;
+  letter-spacing: 0;
+  tab-size: 2;
+  -moz-tab-size: 2;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  font-variant-ligatures: none;
+  -webkit-text-size-adjust: 100%;
+}
+
+#source-highlight {
+  background: transparent;
+  color: var(--text-color);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: visible;
+}
+
+#source-editor {
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--accent-color);
+  resize: none;
+  overflow: hidden;
+  z-index: 2;
+}
+
+#source-editor::selection {
+  background-color: var(--source-selection-bg);
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+#source-editor::placeholder {
+  color: var(--text-muted);
+  -webkit-text-fill-color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Focus mode in Source Mode */
+body.focus-mode #source-highlight .src-line {
+  opacity: 0.28;
+  transition: opacity 0.2s ease;
+}
+
+body.focus-mode #source-highlight .src-line.focus-active {
+  opacity: 1;
+}
+
+/* Syntax Highlighting Token Styles (zero horizontal metric shift) */
+.syn-heading {
+  color: var(--syn-heading);
+  font-weight: 700;
+}
+
+.syn-punct {
+  color: var(--syn-punct);
+  font-weight: 400;
+}
+
+.syn-bold {
+  color: var(--syn-bold);
+  font-weight: 700;
+}
+
+.syn-italic {
+  color: var(--syn-italic);
+  font-style: italic;
+}
+
+.syn-strike {
+  color: var(--syn-strike);
+  text-decoration: line-through;
+}
+
+.syn-mark {
+  background-color: var(--mark-bg);
+  border-radius: 2px;
+}
+
+.syn-code {
+  color: var(--syn-code);
+  background-color: var(--syn-code-bg);
+  border-radius: 2px;
+}
+
+.syn-code-block {
+  color: var(--syn-code);
+  background-color: var(--syn-code-bg);
+}
+
+.syn-fence {
+  color: var(--syn-fence);
+  font-weight: 600;
+}
+
+.syn-lang {
+  color: var(--syn-lang);
+  font-weight: 600;
+}
+
+.syn-quote {
+  color: var(--syn-quote);
+  font-style: italic;
+}
+
+.syn-list {
+  color: var(--syn-list);
+  font-weight: 700;
+}
+
+.syn-task-checked {
+  color: var(--syn-strike);
+  text-decoration: line-through;
+}
+
+.syn-link-text {
+  color: var(--syn-link-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.syn-link-url {
+  color: var(--syn-link-url);
+}
+
+.syn-math {
+  color: var(--syn-math);
+  background-color: var(--syn-code-bg);
+  border-radius: 2px;
+}
+
+.syn-hr {
+  color: var(--syn-hr);
+  font-weight: 700;
+}
+
+.syn-table-sep {
+  color: var(--syn-punct);
 }
