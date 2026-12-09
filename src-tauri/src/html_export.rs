@@ -78,7 +78,8 @@ Typecraft supports full keyboard workflows on desktop and hardware keyboards:
 - **{mod_key} + I**: Italic
 - **{mod_key} + K**: Insert link
 - **{mod_key} + 1..6**: Set Heading 1 to 6
-- **{mod_key} + 0**: Normal text paragraph
+- **{mod_key} + Shift + 0**: Normal text paragraph
+- **{mod_key} + + / - / 0**: Increase, decrease, or reset font size
 - **{mod_key} + S**: Save file
 - **{mod_key} + O**: Open document
 - **{mod_key} + N**: New document

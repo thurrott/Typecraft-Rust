@@ -108,6 +108,15 @@
               </div>
             </div>
 
+            <div class="menu-size-row" role="group" aria-label="Text Size">
+              <span class="menu-size-label">Text Size</span>
+              <div class="menu-size-controls">
+                <button type="button" class="menu-size-btn" id="btnFontDecrease" title="Decrease Text Size (Ctrl+-)" aria-label="Decrease Text Size">&minus;</button>
+                <button type="button" class="menu-size-reset" id="btnFontReset" title="Reset Text Size (Ctrl+0)" aria-label="Reset Text Size">100%</button>
+                <button type="button" class="menu-size-btn" id="btnFontIncrease" title="Increase Text Size (Ctrl++)" aria-label="Increase Text Size">+</button>
+              </div>
+            </div>
+
             <div class="menu-divider"></div>
 
             <button class="menu-item" id="menuSaveAs" role="menuitem">
@@ -133,7 +142,7 @@
 
     <!-- Formatting Toolbar (matches activity_main.xml) -->
     <div id="formattingToolbar" role="toolbar" aria-label="Formatting">
-      <button id="btnP" class="fmt-text-btn" title="Paragraph / Clear Formatting (Ctrl+0)" aria-label="Paragraph">P</button>
+      <button id="btnP" class="fmt-text-btn" title="Paragraph / Clear Formatting (Ctrl+Shift+0)" aria-label="Paragraph">P</button>
       <button id="btnH1" class="fmt-text-btn" title="Heading 1 (Ctrl+1)">H1</button>
       <button id="btnH2" class="fmt-text-btn" title="Heading 2 (Ctrl+2)">H2</button>
       <button id="btnH3" class="fmt-text-btn" title="Heading 3 (Ctrl+3)">H3</button>

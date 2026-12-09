@@ -27,6 +27,10 @@
   const menuTypewriterMode = document.getElementById('menuTypewriterMode');
   const menuFormattingToolbar = document.getElementById('menuFormattingToolbar');
   const formattingToolbar = document.getElementById('formattingToolbar');
+  const btnFontDecrease = document.getElementById('btnFontDecrease');
+  const btnFontReset = document.getElementById('btnFontReset');
+  const btnFontIncrease = document.getElementById('btnFontIncrease');
+  const btnP = document.getElementById('btnP');
   const menuSaveAs = document.getElementById('menuSaveAs');
   const menuExportHtml = document.getElementById('menuExportHtml');
   const menuExportPdf = document.getElementById('menuExportPdf');
@@ -67,9 +71,15 @@
     isDirty: false
   };
 
+  const DEFAULT_FONT_SIZE = 17;
+  const MIN_FONT_SIZE = 12;
+  const MAX_FONT_SIZE = 32;
+  const FONT_SIZE_STEP = 1;
+
   let state = {
     theme: 'default',
     font: 'sans',
+    fontSize: DEFAULT_FONT_SIZE,
     focusMode: false,
     typewriterMode: false,
     showFormattingToolbar: true,
@@ -158,6 +168,39 @@
     });
 
     if (persist) api.savePrefs({ font: state.font });
+  }
+
+  function applyFontSize(sizePx, persist = true, showFeedback = false) {
+    const parsed = Number(sizePx);
+    const clamped = Math.max(
+      MIN_FONT_SIZE,
+      Math.min(MAX_FONT_SIZE, Number.isFinite(parsed) ? Math.round(parsed) : DEFAULT_FONT_SIZE)
+    );
+    state.fontSize = clamped;
+    const pct = Math.round((clamped / DEFAULT_FONT_SIZE) * 100);
+
+    const ed = getEditorApi();
+    if (ed && ed.setFontSize) ed.setFontSize(state.fontSize);
+
+    if (btnFontReset) btnFontReset.textContent = `${pct}%`;
+    if (btnFontDecrease) btnFontDecrease.disabled = state.fontSize <= MIN_FONT_SIZE;
+    if (btnFontIncrease) btnFontIncrease.disabled = state.fontSize >= MAX_FONT_SIZE;
+
+    if (persist) api.savePrefs({ fontSize: state.fontSize });
+    if (showFeedback) {
+      const label = state.fontSize === DEFAULT_FONT_SIZE
+        ? `Text Size: Default (${pct}%)`
+        : `Text Size: ${pct}% (${state.fontSize}px)`;
+      showToast(label, 1400);
+    }
+  }
+
+  function changeFontSize(delta) {
+    applyFontSize(state.fontSize + delta, true, true);
+  }
+
+  function resetFontSize() {
+    applyFontSize(DEFAULT_FONT_SIZE, true, true);
   }
 
   function applyFocusMode(enabled, persist = true) {
@@ -1045,6 +1088,18 @@
 
       requestToggleSourceMode() {
         applySourceMode(!state.sourceMode, true, true);
+      },
+
+      requestZoomIn() {
+        changeFontSize(FONT_SIZE_STEP);
+      },
+
+      requestZoomOut() {
+        changeFontSize(-FONT_SIZE_STEP);
+      },
+
+      requestZoomReset() {
+        resetFontSize();
       }
     };
 
@@ -1101,9 +1156,10 @@
 
     isEditorReady = true;
 
-    // Apply saved theme, font, focus/typewriter/source modes
+    // Apply saved theme, font, font size, focus/typewriter/source modes
     applyTheme(state.theme, false);
     applyFont(state.font, false);
+    applyFontSize(state.fontSize, false);
     applyFocusMode(state.focusMode, false);
     applyTypewriterMode(state.typewriterMode, false);
     applySourceMode(state.sourceMode, false);
@@ -1203,6 +1259,27 @@
     });
   });
 
+  if (btnFontDecrease) {
+    btnFontDecrease.addEventListener('click', (e) => {
+      e.stopPropagation();
+      changeFontSize(-FONT_SIZE_STEP);
+    });
+  }
+
+  if (btnFontReset) {
+    btnFontReset.addEventListener('click', (e) => {
+      e.stopPropagation();
+      resetFontSize();
+    });
+  }
+
+  if (btnFontIncrease) {
+    btnFontIncrease.addEventListener('click', (e) => {
+      e.stopPropagation();
+      changeFontSize(FONT_SIZE_STEP);
+    });
+  }
+
   menuSaveAs.addEventListener('click', () => {
     closeOverflowMenu();
     saveCurrentDocument({ forceSaveAs: true });
@@ -1220,7 +1297,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.4 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.5 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
@@ -1331,9 +1408,18 @@
       return;
     }
 
-    if (e.ctrlKey || e.metaKey) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const key = e.key.toLowerCase();
-      if (key === '/' && !e.shiftKey) {
+      if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+        e.preventDefault();
+        changeFontSize(FONT_SIZE_STEP);
+      } else if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        e.preventDefault();
+        changeFontSize(-FONT_SIZE_STEP);
+      } else if (!e.shiftKey && (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+        e.preventDefault();
+        resetFontSize();
+      } else if (key === '/' && !e.shiftKey) {
         e.preventDefault();
         applySourceMode(!state.sourceMode, true, true);
       } else if (key === 's' && e.shiftKey) {
@@ -1437,21 +1523,28 @@
     const prefs = initial.prefs || {};
     state.theme = prefs.theme || 'default';
     state.font = prefs.font || 'sans';
+    state.fontSize = typeof prefs.fontSize === 'number' ? prefs.fontSize : DEFAULT_FONT_SIZE;
     state.focusMode = !!prefs.focusMode;
     state.typewriterMode = !!prefs.typewriterMode;
     state.showFormattingToolbar = prefs.showFormattingToolbar !== false;
     state.sourceMode = !!prefs.sourceMode;
 
-    // Platform-appropriate shortcut hint for Source Mode toggle
+    // Platform-appropriate shortcut hints
     const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || '');
-    const sourceShortcutLabel = isApple ? '⌘/' : 'Ctrl+/';
+    const modPrefix = isApple ? '⌘' : 'Ctrl+';
+    const sourceShortcutLabel = `${modPrefix}/`;
     if (menuSourceModeShortcut) menuSourceModeShortcut.textContent = sourceShortcutLabel;
     if (actionSourceMode) actionSourceMode.title = `Toggle Markdown Source Mode (${sourceShortcutLabel})`;
     if (tvEditorMode) tvEditorMode.title = `Toggle WYSIWYG / Markdown Source Mode (${sourceShortcutLabel})`;
+    if (btnFontDecrease) btnFontDecrease.title = `Decrease Text Size (${modPrefix}-)`;
+    if (btnFontReset) btnFontReset.title = `Reset Text Size (${modPrefix}0)`;
+    if (btnFontIncrease) btnFontIncrease.title = `Increase Text Size (${modPrefix}+)`;
+    if (btnP) btnP.title = `Paragraph / Clear Formatting (${isApple ? '⌘⇧0' : 'Ctrl+Shift+0'})`;
 
     renderRecentFiles(prefs.recentDocuments || []);
     applyTheme(state.theme, false);
     applyFont(state.font, false);
+    applyFontSize(state.fontSize, false);
     applyFocusMode(state.focusMode, false);
     applyTypewriterMode(state.typewriterMode, false);
     applyFormattingToolbar(state.showFormattingToolbar, false);

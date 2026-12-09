@@ -79,7 +79,7 @@ The included workflow at `.github/workflows/build.yml` automatically builds inst
 - **Linux** x64 (`.deb`, `.rpm`, `.AppImage`)
 - **Android** ARM64 (`.apk`, signed with your `ANDROID_KEYSTORE_*` secrets if configured, or a self-signed keystore for sideloading)
 
-Push to `main`, trigger **Actions -> Build & Release Typecraft -> Run workflow**, or push a version tag (e.g. `git tag v1.0.4 && git push origin v1.0.4`) to publish a GitHub Release with all installers attached.
+Push to `main`, trigger **Actions -> Build & Release Typecraft -> Run workflow**, or push a version tag (e.g. `git tag v1.0.5 && git push origin v1.0.5`) to publish a GitHub Release with all installers attached.
 
 ## Architecture
 

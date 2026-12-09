@@ -324,6 +324,78 @@ html, body {
   background-color: var(--ui-primary);
 }
 
+.menu-size-row {
+  width: 100%;
+  padding: 6px 12px 6px 16px;
+  color: var(--ui-text-primary);
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.menu-size-label {
+  flex-shrink: 0;
+}
+
+.menu-size-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--ui-divider);
+  border-radius: 6px;
+  padding: 2px;
+  background-color: var(--ui-surface);
+}
+
+.menu-size-btn,
+.menu-size-reset {
+  border: none;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.12s ease, opacity 0.12s ease;
+}
+
+.menu-size-btn {
+  width: 26px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.menu-size-reset {
+  min-width: 46px;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text-secondary);
+}
+
+.menu-size-btn:hover:not(:disabled),
+.menu-size-reset:hover {
+  background-color: var(--ui-hover);
+  color: var(--ui-text-primary);
+}
+
+.menu-size-btn:active:not(:disabled),
+.menu-size-reset:active {
+  background-color: var(--ui-active);
+}
+
+.menu-size-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 /* --- Formatting Toolbar (44dp) --- */
 #formattingToolbar {
   height: 44px;

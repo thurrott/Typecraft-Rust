@@ -43,6 +43,8 @@ pub struct Prefs {
     pub theme: String,
     #[serde(default = "default_font")]
     pub font: String,
+    #[serde(default = "default_font_size")]
+    pub font_size: u16,
     #[serde(default)]
     pub focus_mode: bool,
     #[serde(default)]
@@ -67,6 +69,14 @@ fn default_font() -> String {
     "sans".to_string()
 }
 
+fn default_font_size() -> u16 {
+    17
+}
+
+fn clamp_font_size(size: u16) -> u16 {
+    size.clamp(12, 32)
+}
+
 fn default_true() -> bool {
     true
 }
@@ -76,6 +86,7 @@ impl Default for Prefs {
         Self {
             theme: default_theme(),
             font: default_font(),
+            font_size: default_font_size(),
             focus_mode: false,
             typewriter_mode: false,
             show_formatting_toolbar: true,
@@ -92,6 +103,7 @@ impl Default for Prefs {
 pub struct PartialPrefs {
     pub theme: Option<String>,
     pub font: Option<String>,
+    pub font_size: Option<u16>,
     pub focus_mode: Option<bool>,
     pub typewriter_mode: Option<bool>,
     pub show_formatting_toolbar: Option<bool>,
@@ -108,6 +120,9 @@ impl Prefs {
         }
         if let Some(v) = partial.font {
             self.font = v;
+        }
+        if let Some(v) = partial.font_size {
+            self.font_size = clamp_font_size(v);
         }
         if let Some(v) = partial.focus_mode {
             self.focus_mode = v;
@@ -220,4 +235,33 @@ pub fn add_recent_document(
     prefs.recent_documents.truncate(MAX_RECENTS);
     save_prefs(app, &prefs);
     prefs.recent_documents
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn font_size_defaults_and_clamps() {
+        let mut prefs: Prefs = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(prefs.font_size, 17);
+
+        prefs.apply_partial(PartialPrefs {
+            font_size: Some(4),
+            ..Default::default()
+        });
+        assert_eq!(prefs.font_size, 12);
+
+        prefs.apply_partial(PartialPrefs {
+            font_size: Some(99),
+            ..Default::default()
+        });
+        assert_eq!(prefs.font_size, 32);
+
+        prefs.apply_partial(PartialPrefs {
+            font_size: Some(21),
+            ..Default::default()
+        });
+        assert_eq!(prefs.font_size, 21);
+    }
 }

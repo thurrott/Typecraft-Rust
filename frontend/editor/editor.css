@@ -462,7 +462,7 @@ body.focus-mode #editor > *.focus-active {
   outline: none;
   border-radius: 0;
   font-family: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, "Courier New", monospace;
-  font-size: 15.5px;
+  font-size: calc(var(--font-size) - 1.5px);
   line-height: 1.72;
   letter-spacing: 0;
   tab-size: 2;

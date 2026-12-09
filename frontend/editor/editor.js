@@ -1085,10 +1085,10 @@
           if (window.AndroidApp && window.AndroidApp.requestFind) {
             window.AndroidApp.requestFind();
           }
-        } else if (key >= '1' && key <= '6') {
+        } else if (key >= '1' && key <= '6' && !e.shiftKey) {
           e.preventDefault();
           setSourceHeading(parseInt(key, 10));
-        } else if (key === '0') {
+        } else if (e.shiftKey && (key === '0' || e.key === ')' || e.code === 'Digit0')) {
           e.preventDefault();
           setSourceParagraph();
         }
@@ -1241,12 +1241,33 @@
       } else if (key === '5') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h5');
-      } else if (key === '6') {
+      } else if (key === '6' && !e.shiftKey) {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h6');
-      } else if (key === '0') {
+      } else if (e.shiftKey && (key === '0' || e.key === ')' || e.code === 'Digit0')) {
         e.preventDefault();
         setParagraph();
+      }
+    }
+  });
+
+  // Font size / zoom shortcuts anywhere inside the editor iframe
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+      e.preventDefault();
+      if (window.AndroidApp && window.AndroidApp.requestZoomIn) {
+        window.AndroidApp.requestZoomIn();
+      }
+    } else if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+      e.preventDefault();
+      if (window.AndroidApp && window.AndroidApp.requestZoomOut) {
+        window.AndroidApp.requestZoomOut();
+      }
+    } else if (!e.shiftKey && (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0')) {
+      e.preventDefault();
+      if (window.AndroidApp && window.AndroidApp.requestZoomReset) {
+        window.AndroidApp.requestZoomReset();
       }
     }
   });
@@ -1690,7 +1711,8 @@
     },
 
     setFontSize: function (px) {
-      document.documentElement.style.setProperty('--font-size', `${px}px`);
+      const clamped = Math.max(12, Math.min(32, Math.round(Number(px) || 17)));
+      document.documentElement.style.setProperty('--font-size', `${clamped}px`);
     },
 
     setFocusMode: function (enabled) {
