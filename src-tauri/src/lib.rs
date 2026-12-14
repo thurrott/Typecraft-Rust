@@ -289,9 +289,128 @@ where
     None
 }
 
-fn is_http_url(url: &str) -> bool {
-    let lower = url.trim().to_ascii_lowercase();
-    lower.starts_with("http://") || lower.starts_with("https://")
+fn is_allowed_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return true;
+    }
+    if let Some(rest) = lower.strip_prefix("mailto:") {
+        let addr = rest.trim_start_matches('/');
+        return !addr.is_empty() && !trimmed.chars().any(|c| c.is_control());
+    }
+    false
+}
+
+fn encode_base64(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3F) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+fn image_mime_for_path(path: &std::path::Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "svg" => Some("image/svg+xml"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+fn resolve_image_candidate_path(doc_path: Option<&str>, src: &str) -> Option<PathBuf> {
+    let trimmed = src.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("data:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("mailto:")
+    {
+        return None;
+    }
+
+    // Strip optional query/hash from local file references
+    let clean_src = trimmed
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(trimmed)
+        .trim();
+    if clean_src.is_empty() {
+        return None;
+    }
+
+    // Handle file:// URL directly
+    if clean_src.to_ascii_lowercase().starts_with("file://") {
+        if let Ok(url) = tauri::Url::parse(clean_src) {
+            if let Ok(path) = url.to_file_path() {
+                return Some(normalize_path(&path));
+            }
+        }
+        return None;
+    }
+
+    let raw_rel = PathBuf::from(clean_src);
+    if raw_rel.is_absolute() {
+        return Some(normalize_path(&raw_rel));
+    }
+
+    let doc_str = doc_path?.trim();
+    if doc_str.is_empty() {
+        return None;
+    }
+
+    let base_dir = if doc_str.to_ascii_lowercase().starts_with("file://") {
+        tauri::Url::parse(doc_str)
+            .ok()
+            .and_then(|u| u.to_file_path().ok())
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))?
+    } else if doc_str.contains("://") {
+        return None;
+    } else {
+        PathBuf::from(doc_str).parent()?.to_path_buf()
+    };
+
+    let joined = base_dir.join(&raw_rel);
+    if joined.exists() {
+        return Some(normalize_path(&joined));
+    }
+
+    let decoded = percent_decode_segment(clean_src);
+    if decoded != clean_src {
+        let decoded_joined = base_dir.join(&decoded);
+        if decoded_joined.exists() {
+            return Some(normalize_path(&decoded_joined));
+        }
+    }
+
+    Some(normalize_path(&joined))
 }
 
 fn theme_background_color(theme: &str) -> Color {
@@ -925,9 +1044,22 @@ fn write_clipboard(app: AppHandle, text: String) -> bool {
 
 #[tauri::command]
 fn open_external(app: AppHandle, url: String) {
-    if is_http_url(&url) {
+    if is_allowed_external_url(&url) {
         let _ = app.opener().open_url(url, None::<&str>);
     }
+}
+
+#[tauri::command]
+fn resolve_local_image(doc_path: Option<String>, src: String) -> Option<String> {
+    const MAX_IMAGE_BYTES: u64 = 25 * 1024 * 1024;
+    let candidate = resolve_image_candidate_path(doc_path.as_deref(), &src)?;
+    let mime = image_mime_for_path(&candidate)?;
+    let meta = std::fs::metadata(&candidate).ok()?;
+    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
+        return None;
+    }
+    let bytes = std::fs::read(&candidate).ok()?;
+    Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
 }
 
 #[tauri::command]
@@ -1019,7 +1151,7 @@ pub fn run() {
                         if is_internal_app_url(url) {
                             true
                         } else {
-                            if is_http_url(url.as_str()) {
+                            if is_allowed_external_url(url.as_str()) {
                                 let _ = nav_handle.opener().open_url(url.as_str(), None::<&str>);
                             }
                             false
@@ -1140,6 +1272,7 @@ pub fn run() {
             read_clipboard,
             write_clipboard,
             open_external,
+            resolve_local_image,
             set_dirty,
             set_window_title,
             confirm_close,
@@ -1202,5 +1335,45 @@ mod tests {
         .unwrap();
         let (_, title) = file_path_to_id_and_title(&FilePath::Url(url));
         assert_eq!(title, "My Notes.md");
+    }
+
+    #[test]
+    fn allows_http_https_and_mailto_external_urls() {
+        assert!(is_allowed_external_url("https://www.thurrott.com"));
+        assert!(is_allowed_external_url("http://example.com"));
+        assert!(is_allowed_external_url("mailto:paul@thurrott.com"));
+        assert!(is_allowed_external_url("mailto://paul@thurrott.com"));
+        assert!(!is_allowed_external_url("javascript:alert(1)"));
+        assert!(!is_allowed_external_url("mailto:"));
+    }
+
+    #[test]
+    fn encodes_base64_and_resolves_local_image() {
+        assert_eq!(encode_base64(b"Hi"), "SGk=");
+        assert_eq!(encode_base64(b"Typecraft"), "VHlwZWNyYWZ0");
+
+        let dir = std::env::temp_dir().join("typecraft_img_test");
+        let img_dir = dir.join("images");
+        let _ = std::fs::create_dir_all(&img_dir);
+        let doc = dir.join("chapter.md");
+        let img = img_dir.join("pixel.png");
+        let bytes = [137u8, 80, 78, 71, 13, 10, 26, 10];
+        std::fs::write(&img, bytes).unwrap();
+
+        let resolved = resolve_local_image(
+            Some(doc.to_string_lossy().to_string()),
+            "images/pixel.png".to_string(),
+        );
+        assert_eq!(
+            resolved.as_deref(),
+            Some("data:image/png;base64,iVBORw0KGgo=")
+        );
+        assert!(resolve_local_image(
+            Some(doc.to_string_lossy().to_string()),
+            "https://example.com/a.png".to_string()
+        )
+        .is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -31,6 +31,8 @@
   const btnFontReset = document.getElementById('btnFontReset');
   const btnFontIncrease = document.getElementById('btnFontIncrease');
   const btnP = document.getElementById('btnP');
+  const btnStrike = document.getElementById('btnStrike');
+  const btnInlineCode = document.getElementById('btnInlineCode');
   const menuSaveAs = document.getElementById('menuSaveAs');
   const menuExportHtml = document.getElementById('menuExportHtml');
   const menuExportPdf = document.getElementById('menuExportPdf');
@@ -53,8 +55,16 @@
   const linkDialogOverlay = document.getElementById('linkDialogOverlay');
   const etLinkText = document.getElementById('etLinkText');
   const etLinkUrl = document.getElementById('etLinkUrl');
+  const etLinkTitle = document.getElementById('etLinkTitle');
   const btnLinkCancel = document.getElementById('btnLinkCancel');
   const btnLinkInsert = document.getElementById('btnLinkInsert');
+
+  const imageDialogOverlay = document.getElementById('imageDialogOverlay');
+  const etImageSrc = document.getElementById('etImageSrc');
+  const etImageAlt = document.getElementById('etImageAlt');
+  const etImageTitle = document.getElementById('etImageTitle');
+  const btnImageCancel = document.getElementById('btnImageCancel');
+  const btnImageInsert = document.getElementById('btnImageInsert');
 
   const unsavedDialogOverlay = document.getElementById('unsavedDialogOverlay');
   const btnUnsavedDontSave = document.getElementById('btnUnsavedDontSave');
@@ -417,6 +427,7 @@
     currentDoc.content = markdown;
     currentDoc.isDirty = false;
     updateTitleAndStatus();
+    if (ed.refreshLocalImages) ed.refreshLocalImages();
     if (res.recentDocuments) {
       renderRecentFiles(res.recentDocuments);
     }
@@ -460,7 +471,7 @@
     return html.replace(/(?:\s*<br>\s*)+$/i, '').trim();
   }
 
-  function serializeInlineNode(node) {
+  function serializeInlineNode(node, opts = {}) {
     if (!node) return '';
     if (node.nodeType === Node.TEXT_NODE) {
       return escapeHtmlText(node.nodeValue.replace(/\u00A0/g, ' '));
@@ -471,17 +482,21 @@
     if (tag === 'input' || tag === 'script' || tag === 'style') return '';
     if (tag === 'br') return '<br>';
     if (tag === 'img') {
-      const src = node.getAttribute('src') || '';
+      const src = opts.embedResolvedImages
+        ? (node.getAttribute('src') || node.getAttribute('data-src') || '')
+        : (node.getAttribute('data-src') || node.getAttribute('src') || '');
       if (!src) return '';
       const alt = node.getAttribute('alt') || '';
-      return alt
-        ? `<img src="${escapeHtmlAttr(src)}" alt="${escapeHtmlAttr(alt)}">`
-        : `<img src="${escapeHtmlAttr(src)}">`;
+      const title = node.getAttribute('title') || '';
+      let attrs = `src="${escapeHtmlAttr(src)}"`;
+      if (alt) attrs += ` alt="${escapeHtmlAttr(alt)}"`;
+      if (title) attrs += ` title="${escapeHtmlAttr(title)}"`;
+      return `<img ${attrs}>`;
     }
 
     let inner = '';
     node.childNodes.forEach((child) => {
-      inner += serializeInlineNode(child);
+      inner += serializeInlineNode(child, opts);
     });
 
     switch (tag) {
@@ -506,7 +521,9 @@
       case 'a': {
         const href = (node.getAttribute('href') || '').trim();
         if (!href) return inner;
-        return `<a href="${escapeHtmlAttr(href)}">${inner || escapeHtmlText(href)}</a>`;
+        const title = (node.getAttribute('title') || '').trim();
+        const titleAttr = title ? ` title="${escapeHtmlAttr(title)}"` : '';
+        return `<a href="${escapeHtmlAttr(href)}"${titleAttr}>${inner || escapeHtmlText(href)}</a>`;
       }
       default:
         // Unwrap span, font, div, etc. cleanly without emitting wrapper tags
@@ -514,10 +531,10 @@
     }
   }
 
-  function serializeInlineChildren(el) {
+  function serializeInlineChildren(el, opts = {}) {
     let out = '';
     el.childNodes.forEach((child) => {
-      out += serializeInlineNode(child);
+      out += serializeInlineNode(child, opts);
     });
     return stripTrailingBrs(out);
   }
@@ -531,7 +548,7 @@
     return false;
   }
 
-  function serializeListItem(li, indent) {
+  function serializeListItem(li, indent, opts = {}) {
     const checkbox = li.querySelector(':scope > input[type="checkbox"]');
     const inlineParts = [];
     const nestedBlocks = [];
@@ -541,12 +558,12 @@
       if (child.nodeType === Node.ELEMENT_NODE) {
         const ctag = child.tagName.toLowerCase();
         if (ctag === 'ul' || ctag === 'ol') {
-          const nested = serializeBlockElement(child, indent + '  ');
+          const nested = serializeBlockElement(child, indent + '  ', opts);
           if (nested) nestedBlocks.push(nested);
           return;
         }
       }
-      inlineParts.push(serializeInlineNode(child));
+      inlineParts.push(serializeInlineNode(child, opts));
     });
 
     let inlineHtml = stripTrailingBrs(inlineParts.join(''));
@@ -567,7 +584,7 @@
     return `${indent}<li>\n${innerLines.join('\n')}\n${indent}</li>`;
   }
 
-  function serializeTable(table, indent) {
+  function serializeTable(table, indent, opts = {}) {
     const allRows = Array.from(table.querySelectorAll('tr'));
     if (allRows.length === 0) return '';
 
@@ -589,7 +606,7 @@
       if (cells.length === 0) return '';
       const cellLines = cells.map((cell) => {
         const tag = cell.tagName.toLowerCase() === 'th' ? 'th' : defaultCellTag;
-        return `${rowIndent}  <${tag}>${serializeInlineChildren(cell)}</${tag}>`;
+        return `${rowIndent}  <${tag}>${serializeInlineChildren(cell, opts)}</${tag}>`;
       });
       return `${rowIndent}<tr>\n${cellLines.join('\n')}\n${rowIndent}</tr>`;
     };
@@ -611,7 +628,7 @@
     return parts.join('\n');
   }
 
-  function serializeBlockElement(el, indent) {
+  function serializeBlockElement(el, indent, opts = {}) {
     const tag = el.tagName.toLowerCase();
 
     if (tag === 'script' || tag === 'style' || el.classList.contains('code-header')) {
@@ -619,12 +636,12 @@
     }
 
     if (/^h[1-6]$/.test(tag)) {
-      const inner = serializeInlineChildren(el);
+      const inner = serializeInlineChildren(el, opts);
       return inner ? `${indent}<${tag}>${inner}</${tag}>` : '';
     }
 
     if (tag === 'p') {
-      const inner = serializeInlineChildren(el);
+      const inner = serializeInlineChildren(el, opts);
       return inner ? `${indent}<p>${inner}</p>` : '';
     }
 
@@ -647,7 +664,7 @@
     }
 
     if (tag === 'blockquote') {
-      const innerBlocks = serializeContainerBlocks(el, indent + '  ');
+      const innerBlocks = serializeContainerBlocks(el, indent + '  ', opts);
       if (!innerBlocks) return '';
       return `${indent}<blockquote>\n${innerBlocks}\n${indent}</blockquote>`;
     }
@@ -656,7 +673,7 @@
       const items = [];
       el.childNodes.forEach((child) => {
         if (child.nodeType === Node.ELEMENT_NODE && child.tagName.toLowerCase() === 'li') {
-          const liHtml = serializeListItem(child, indent + '  ');
+          const liHtml = serializeListItem(child, indent + '  ', opts);
           if (liHtml) items.push(liHtml);
         }
       });
@@ -665,7 +682,7 @@
     }
 
     if (tag === 'table') {
-      return serializeTable(el, indent);
+      return serializeTable(el, indent, opts);
     }
 
     // Math block div -> clean paragraph without div/class/data attributes
@@ -676,14 +693,14 @@
 
     // Any div / section / article / wrapper: never emit extraneous wrapper tags
     if (hasBlockChild(el)) {
-      return serializeContainerBlocks(el, indent);
+      return serializeContainerBlocks(el, indent, opts);
     }
 
-    const inline = serializeInlineChildren(el);
+    const inline = serializeInlineChildren(el, opts);
     return inline ? `${indent}<p>${inline}</p>` : '';
   }
 
-  function serializeContainerBlocks(container, indent = '') {
+  function serializeContainerBlocks(container, indent = '', opts = {}) {
     const blocks = [];
     let inlineBuffer = '';
 
@@ -698,10 +715,10 @@
     container.childNodes.forEach((child) => {
       if (child.nodeType === Node.ELEMENT_NODE && BLOCK_TAGS.has(child.tagName.toLowerCase())) {
         flushInline();
-        const blockHtml = serializeBlockElement(child, indent);
+        const blockHtml = serializeBlockElement(child, indent, opts);
         if (blockHtml) blocks.push(blockHtml);
       } else {
-        inlineBuffer += serializeInlineNode(child);
+        inlineBuffer += serializeInlineNode(child, opts);
       }
     });
 
@@ -709,18 +726,38 @@
     return blocks.join('\n');
   }
 
-  function getCleanExportHtml() {
+  async function hydrateTempImages(container) {
+    if (!api.resolveLocalImage || !currentDoc.filePath) return;
+    const imgs = Array.from(container.querySelectorAll('img[data-src]'));
+    await Promise.all(
+      imgs.map(async (img) => {
+        const rawSrc = img.getAttribute('data-src') || '';
+        if (!rawSrc || /^(?:https?:\/\/|data:|blob:)/i.test(rawSrc)) return;
+        try {
+          const resolved = await api.resolveLocalImage(currentDoc.filePath, rawSrc);
+          if (resolved) img.setAttribute('src', resolved);
+        } catch {
+          // ignore local image lookup errors
+        }
+      })
+    );
+  }
+
+  async function getCleanExportHtml(opts = {}) {
     const edDoc = editorFrame.contentDocument;
     if (!edDoc) return '';
     const ed = getEditorApi();
     if (state.sourceMode && ed && ed.getRenderedHtml) {
       const temp = edDoc.createElement('div');
       temp.innerHTML = ed.getRenderedHtml();
-      return serializeContainerBlocks(temp, '');
+      if (opts.embedResolvedImages) {
+        await hydrateTempImages(temp);
+      }
+      return serializeContainerBlocks(temp, '', opts);
     }
     const editorEl = edDoc.getElementById('editor');
     if (!editorEl) return '';
-    return serializeContainerBlocks(editorEl, '');
+    return serializeContainerBlocks(editorEl, '', opts);
   }
 
   function getCleanSelectedHtml() {
@@ -765,6 +802,8 @@
       if (copyAttrsFrom && tagName === 'a') {
         const href = copyAttrsFrom.getAttribute('href');
         if (href) wrapper.setAttribute('href', href);
+        const title = copyAttrsFrom.getAttribute('title');
+        if (title) wrapper.setAttribute('title', title);
       }
       wrapper.appendChild(node);
       return wrapper;
@@ -878,7 +917,7 @@
   }
 
   async function exportHtml() {
-    const bodyHtml = getCleanExportHtml();
+    const bodyHtml = await getCleanExportHtml({ embedResolvedImages: false });
     const res = await api.exportHtml({ title: currentDoc.title, bodyHtml });
     if (!res || res.canceled) return;
     if (res.error) {
@@ -889,7 +928,7 @@
   }
 
   async function exportPdf() {
-    const bodyHtml = getCleanExportHtml();
+    const bodyHtml = await getCleanExportHtml({ embedResolvedImages: true });
     const res = await api.exportPdf({ title: currentDoc.title, bodyHtml });
     if (!res || res.canceled) return;
     if (res.error) {
@@ -980,10 +1019,11 @@
 
   async function showInsertLinkDialog(prefilledText) {
     etLinkText.value = prefilledText || '';
+    if (etLinkTitle) etLinkTitle.value = '';
     let initialUrl = 'https://';
     try {
       const clipText = (await api.readClipboard()).trim();
-      if (/^https?:\/\//i.test(clipText)) {
+      if (/^(?:https?:\/\/|mailto:)/i.test(clipText)) {
         initialUrl = clipText;
       }
     } catch {
@@ -1003,18 +1043,64 @@
   function confirmInsertLink() {
     let url = etLinkUrl.value.trim();
     const text = etLinkText.value.trim();
+    const title = etLinkTitle ? etLinkTitle.value.trim() : '';
     if (!url || url === 'https://' || url === 'http://') {
       closeInsertLinkDialog();
       return;
     }
-    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+    if (/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(url)) {
+      url = `mailto:${url}`;
+    } else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
       url = `https://${url}`;
     }
     linkDialogOverlay.classList.add('hidden');
     editorFrame.focus();
     const ed = getEditorApi();
     if (ed) {
-      ed.insertLink(url, text);
+      ed.insertLink(url, text, title);
+    }
+  }
+
+  // --- Insert Image Dialog ---
+
+  async function showInsertImageDialog(prefilledAlt) {
+    if (!imageDialogOverlay) return;
+    etImageAlt.value = prefilledAlt || '';
+    etImageTitle.value = '';
+    let initialSrc = '';
+    try {
+      const clipText = (await api.readClipboard()).trim();
+      if (/^https?:\/\//i.test(clipText)) {
+        initialSrc = clipText;
+      }
+    } catch {
+      // ignore clipboard errors
+    }
+    etImageSrc.value = initialSrc;
+    imageDialogOverlay.classList.remove('hidden');
+    etImageSrc.focus();
+    etImageSrc.select();
+  }
+
+  function closeInsertImageDialog() {
+    if (!imageDialogOverlay) return;
+    imageDialogOverlay.classList.add('hidden');
+    focusEditor();
+  }
+
+  function confirmInsertImage() {
+    const src = etImageSrc ? etImageSrc.value.trim() : '';
+    const alt = etImageAlt ? etImageAlt.value.trim() : '';
+    const title = etImageTitle ? etImageTitle.value.trim() : '';
+    if (!src) {
+      closeInsertImageDialog();
+      return;
+    }
+    imageDialogOverlay.classList.add('hidden');
+    editorFrame.focus();
+    const ed = getEditorApi();
+    if (ed) {
+      ed.insertImage(src, alt, title);
     }
   }
 
@@ -1086,6 +1172,15 @@
         showInsertLinkDialog(selectedText);
       },
 
+      requestInsertImage(selectedAlt) {
+        showInsertImageDialog(selectedAlt);
+      },
+
+      resolveLocalImage(src) {
+        if (!api.resolveLocalImage) return Promise.resolve(null);
+        return api.resolveLocalImage(currentDoc.filePath, src);
+      },
+
       requestToggleSourceMode() {
         applySourceMode(!state.sourceMode, true, true);
       },
@@ -1129,13 +1224,13 @@
       closeOverflowMenu();
     });
 
-    // Open links with Ctrl+Click in default Windows browser
+    // Open links with Ctrl/Cmd+Click in default browser or mail client
     doc.addEventListener('click', (e) => {
       const anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (anchor && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
         const href = anchor.getAttribute('href');
-        if (href && /^https?:\/\//i.test(href)) {
+        if (href && /^(?:https?:\/\/|mailto:)/i.test(href)) {
           api.openExternal(href);
         }
       }
@@ -1297,7 +1392,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.5 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.6 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
@@ -1309,12 +1404,17 @@
     ['btnH3', (ed) => ed.setHeading(3)],
     ['btnBold', (ed) => ed.toggleBold()],
     ['btnItalic', (ed) => ed.toggleItalic()],
+    ['btnStrike', (ed) => ed.toggleStrike()],
+    ['btnInlineCode', (ed) => ed.toggleInlineCode()],
     ['btnLink', (ed) => ed.prepareInsertLink()],
+    ['btnImage', (ed) => ed.prepareInsertImage()],
     ['btnCode', (ed) => ed.insertCodeBlock('kotlin')],
     ['btnTable', (ed) => ed.insertTable(3, 3)],
     ['btnTaskList', (ed) => ed.insertTaskList()],
     ['btnBulletList', (ed) => ed.insertBulletList()],
+    ['btnNumberedList', (ed) => ed.insertNumberedList()],
     ['btnQuote', (ed) => ed.insertQuote()],
+    ['btnHorizontalRule', (ed) => ed.insertHorizontalRule()],
     ['btnMath', (ed) => ed.insertMathBlock()],
     ['btnUndo', (ed) => ed.undo()],
     ['btnRedo', (ed) => ed.redo()]
@@ -1328,7 +1428,7 @@
     btn.addEventListener('click', () => {
       const ed = getEditorApi();
       if (!ed) return;
-      if (id !== 'btnLink' && document.activeElement !== editorFrame) {
+      if (id !== 'btnLink' && id !== 'btnImage' && document.activeElement !== editorFrame) {
         focusEditor();
       }
       fn(ed);
@@ -1363,7 +1463,7 @@
     if (e.target === linkDialogOverlay) closeInsertLinkDialog();
   });
 
-  [etLinkText, etLinkUrl].forEach((input) => {
+  [etLinkText, etLinkUrl, etLinkTitle].filter(Boolean).forEach((input) => {
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();
@@ -1371,6 +1471,28 @@
       } else if (e.key === 'Escape') {
         e.preventDefault();
         closeInsertLinkDialog();
+      }
+    });
+  });
+
+  // --- Insert Image Dialog Listeners ---
+
+  if (btnImageCancel) btnImageCancel.addEventListener('click', closeInsertImageDialog);
+  if (btnImageInsert) btnImageInsert.addEventListener('click', confirmInsertImage);
+  if (imageDialogOverlay) {
+    imageDialogOverlay.addEventListener('click', (e) => {
+      if (e.target === imageDialogOverlay) closeInsertImageDialog();
+    });
+  }
+
+  [etImageSrc, etImageAlt, etImageTitle].filter(Boolean).forEach((input) => {
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmInsertImage();
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        closeInsertImageDialog();
       }
     });
   });
@@ -1394,6 +1516,11 @@
 
     if (!linkDialogOverlay.classList.contains('hidden')) {
       if (e.key === 'Escape') closeInsertLinkDialog();
+      return;
+    }
+
+    if (imageDialogOverlay && !imageDialogOverlay.classList.contains('hidden')) {
+      if (e.key === 'Escape') closeInsertImageDialog();
       return;
     }
 
@@ -1540,6 +1667,8 @@
     if (btnFontReset) btnFontReset.title = `Reset Text Size (${modPrefix}0)`;
     if (btnFontIncrease) btnFontIncrease.title = `Increase Text Size (${modPrefix}+)`;
     if (btnP) btnP.title = `Paragraph / Clear Formatting (${isApple ? '⌘⇧0' : 'Ctrl+Shift+0'})`;
+    if (btnStrike) btnStrike.title = `Strikethrough (${isApple ? '⌘⇧X' : 'Ctrl+Shift+X'})`;
+    if (btnInlineCode) btnInlineCode.title = `Inline Code (${modPrefix}E)`;
 
     renderRecentFiles(prefs.recentDocuments || []);
     applyTheme(state.theme, false);

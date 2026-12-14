@@ -160,6 +160,7 @@ pub fn generate_standalone_html(title: &str, body_html: &str) -> String {
     font-size: 0.9em;
   }}
   li:has(> input[type="checkbox"]) {{ list-style: none; }}
+  img {{ max-width: 100%; height: auto; }}
   @media print {{
     body {{ max-width: 100%; margin: 0; padding: 0; }}
   }}

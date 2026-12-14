@@ -22,6 +22,8 @@
     readClipboard: () => invoke('read_clipboard'),
     writeClipboard: (text) => invoke('write_clipboard', { text: String(text || '') }),
     openExternal: (url) => invoke('open_external', { url }),
+    resolveLocalImage: (docPath, src) =>
+      invoke('resolve_local_image', { docPath: docPath || null, src: String(src || '') }),
     setDirty: (dirty) => {
       invoke('set_dirty', { dirty: !!dirty }).catch(() => {});
     },

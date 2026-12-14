@@ -238,6 +238,14 @@ a {
   cursor: pointer;
 }
 
+img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 4px;
+  margin: 0.4em 0;
+  vertical-align: middle;
+}
+
 blockquote {
   margin: 1.2em 0;
   padding: 0.6em 1.2em;
@@ -534,6 +542,10 @@ body.focus-mode #source-highlight .src-line.focus-active {
 .syn-italic {
   color: var(--syn-italic);
   font-style: italic;
+}
+
+.syn-bold.syn-italic {
+  color: var(--syn-bold);
 }
 
 .syn-strike {
