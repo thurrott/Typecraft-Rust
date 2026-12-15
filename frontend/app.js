@@ -488,10 +488,22 @@
       if (!src) return '';
       const alt = node.getAttribute('alt') || '';
       const title = node.getAttribute('title') || '';
+      const width = node.getAttribute('width') || '';
+      const height = node.getAttribute('height') || '';
       let attrs = `src="${escapeHtmlAttr(src)}"`;
       if (alt) attrs += ` alt="${escapeHtmlAttr(alt)}"`;
+      if (width) attrs += ` width="${escapeHtmlAttr(width)}"`;
+      if (height) attrs += ` height="${escapeHtmlAttr(height)}"`;
       if (title) attrs += ` title="${escapeHtmlAttr(title)}"`;
       return `<img ${attrs}>`;
+    }
+
+    if (tag === 'span') {
+      if (node.classList.contains('md-nbsp')) return '&nbsp;';
+      if (node.classList.contains('md-anchor')) {
+        const anchorId = (node.getAttribute('data-anchor-id') || '').trim();
+        return anchorId ? `<span id="${escapeHtmlAttr(anchorId)}"></span>` : '';
+      }
     }
 
     let inner = '';
@@ -510,6 +522,8 @@
       case 's':
       case 'strike':
         return inner ? `<del>${inner}</del>` : '';
+      case 'u':
+        return inner ? `<u>${inner}</u>` : '';
       case 'mark':
         return inner ? `<mark>${inner}</mark>` : '';
       case 'code':
@@ -518,15 +532,37 @@
         return inner ? `<sub>${inner}</sub>` : '';
       case 'sup':
         return inner ? `<sup>${inner}</sup>` : '';
+      case 'font': {
+        if (!inner) return '';
+        let attrs = '';
+        const size = (node.getAttribute('size') || '').trim();
+        const color = (node.getAttribute('color') || '').trim();
+        const face = (node.getAttribute('face') || '').trim();
+        if (size) attrs += ` size="${escapeHtmlAttr(size)}"`;
+        if (color) attrs += ` color="${escapeHtmlAttr(color)}"`;
+        if (face) attrs += ` face="${escapeHtmlAttr(face)}"`;
+        return attrs ? `<font${attrs}>${inner}</font>` : inner;
+      }
+      case 'span': {
+        const mdStyle = (node.getAttribute('data-md-style') || '').trim();
+        if (mdStyle && inner) {
+          return `<span style="${escapeHtmlAttr(mdStyle)}">${inner}</span>`;
+        }
+        return inner;
+      }
       case 'a': {
         const href = (node.getAttribute('href') || '').trim();
         if (!href) return inner;
         const title = (node.getAttribute('title') || '').trim();
+        const target = node.getAttribute('data-raw-html') === 'true'
+          ? (node.getAttribute('target') || '').trim()
+          : '';
+        const targetAttr = target ? ` target="${escapeHtmlAttr(target)}"` : '';
         const titleAttr = title ? ` title="${escapeHtmlAttr(title)}"` : '';
-        return `<a href="${escapeHtmlAttr(href)}"${titleAttr}>${inner || escapeHtmlText(href)}</a>`;
+        return `<a href="${escapeHtmlAttr(href)}"${targetAttr}${titleAttr}>${inner || escapeHtmlText(href)}</a>`;
       }
       default:
-        // Unwrap span, font, div, etc. cleanly without emitting wrapper tags
+        // Unwrap div, etc. cleanly without emitting wrapper tags
         return inner;
     }
   }
@@ -606,12 +642,16 @@
       if (cells.length === 0) return '';
       const cellLines = cells.map((cell) => {
         const tag = cell.tagName.toLowerCase() === 'th' ? 'th' : defaultCellTag;
-        return `${rowIndent}  <${tag}>${serializeInlineChildren(cell, opts)}</${tag}>`;
+        const align = (cell.getAttribute('data-align') || (cell.style && cell.style.textAlign) || '').trim().toLowerCase();
+        const alignAttr = /^(?:left|center|right)$/.test(align) ? ` style="text-align: ${align}"` : '';
+        return `${rowIndent}  <${tag}${alignAttr}>${serializeInlineChildren(cell, opts)}</${tag}>`;
       });
       return `${rowIndent}<tr>\n${cellLines.join('\n')}\n${rowIndent}</tr>`;
     };
 
-    const parts = [`${indent}<table>`];
+    const anchorId = (table.getAttribute('data-anchor-id') || '').trim();
+    const tableIdAttr = anchorId ? ` id="${escapeHtmlAttr(anchorId)}"` : '';
+    const parts = [`${indent}<table${tableIdAttr}>`];
     if (headRows.length > 0) {
       const rowsHtml = headRows.map((tr) => formatRow(tr, indent + '    ', 'th')).filter(Boolean);
       if (rowsHtml.length > 0) {
@@ -635,18 +675,21 @@
       return '';
     }
 
+    const explicitAnchor = (el.getAttribute('data-anchor-id') || '').trim();
+    const idAttr = explicitAnchor ? ` id="${escapeHtmlAttr(explicitAnchor)}"` : '';
+
     if (/^h[1-6]$/.test(tag)) {
       const inner = serializeInlineChildren(el, opts);
-      return inner ? `${indent}<${tag}>${inner}</${tag}>` : '';
+      return inner ? `${indent}<${tag}${idAttr}>${inner}</${tag}>` : '';
     }
 
     if (tag === 'p') {
       const inner = serializeInlineChildren(el, opts);
-      return inner ? `${indent}<p>${inner}</p>` : '';
+      return inner ? `${indent}<p${idAttr}>${inner}</p>` : '';
     }
 
     if (tag === 'hr') {
-      return `${indent}<hr>`;
+      return `${indent}<hr${idAttr}>`;
     }
 
     if (tag === 'pre') {
@@ -660,13 +703,13 @@
         rawCode = clone.textContent || '';
       }
       rawCode = rawCode.replace(/\u00A0/g, ' ').replace(/\n+$/, '');
-      return `${indent}<pre><code>${escapeHtmlText(rawCode)}</code></pre>`;
+      return `${indent}<pre${idAttr}><code>${escapeHtmlText(rawCode)}</code></pre>`;
     }
 
     if (tag === 'blockquote') {
       const innerBlocks = serializeContainerBlocks(el, indent + '  ', opts);
       if (!innerBlocks) return '';
-      return `${indent}<blockquote>\n${innerBlocks}\n${indent}</blockquote>`;
+      return `${indent}<blockquote${idAttr}>\n${innerBlocks}\n${indent}</blockquote>`;
     }
 
     if (tag === 'ul' || tag === 'ol') {
@@ -678,7 +721,7 @@
         }
       });
       if (items.length === 0) return '';
-      return `${indent}<${tag}>\n${items.join('\n')}\n${indent}</${tag}>`;
+      return `${indent}<${tag}${idAttr}>\n${items.join('\n')}\n${indent}</${tag}>`;
     }
 
     if (tag === 'table') {
@@ -787,7 +830,7 @@
 
     const fragment = range.cloneContents();
     const STRUCTURAL_TAGS = new Set([...BLOCK_TAGS, 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td']);
-    const INLINE_SEMANTIC_TAGS = new Set(['strong', 'b', 'em', 'i', 'del', 's', 'strike', 'mark', 'code', 'a', 'sub', 'sup']);
+    const INLINE_SEMANTIC_TAGS = new Set(['strong', 'b', 'em', 'i', 'del', 's', 'strike', 'u', 'mark', 'code', 'a', 'sub', 'sup']);
 
     let fragHasBlocks = false;
     for (const child of fragment.childNodes) {
@@ -1048,7 +1091,9 @@
       closeInsertLinkDialog();
       return;
     }
-    if (/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(url)) {
+    if (url.startsWith('#')) {
+      // Internal anchor link — keep as-is
+    } else if (/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(url)) {
       url = `mailto:${url}`;
     } else if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
       url = `https://${url}`;
@@ -1224,13 +1269,18 @@
       closeOverflowMenu();
     });
 
-    // Open links with Ctrl/Cmd+Click in default browser or mail client
+    // Open links with Ctrl/Cmd+Click (external URLs, mailto:, or internal #anchor links)
     doc.addEventListener('click', (e) => {
       const anchor = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (anchor && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
-        const href = anchor.getAttribute('href');
-        if (href && /^(?:https?:\/\/|mailto:)/i.test(href)) {
+        const href = (anchor.getAttribute('href') || '').trim();
+        if (href.startsWith('#')) {
+          const ed = getEditorApi();
+          if (ed && ed.scrollToAnchor) {
+            ed.scrollToAnchor(href.slice(1));
+          }
+        } else if (href && /^(?:https?:\/\/|mailto:)/i.test(href)) {
           api.openExternal(href);
         }
       }
@@ -1392,7 +1442,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.6 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.7 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
