@@ -83,7 +83,8 @@ Typecraft supports full keyboard workflows on desktop and hardware keyboards:
 - **{mod_key} + S**: Save file
 - **{mod_key} + O**: Open document
 - **{mod_key} + N**: New document
-- **{mod_key} + /**: Toggle WYSIWYG / Markdown Source mode
+- **{mod_key} + /**: Toggle Source Code mode
+- **{mod_key} + \**: Toggle Side-by-Side mode (Source + WYSIWYG)
 - **Tab / Shift+Tab**: Indent or outdent lists
 - **Focus Mode**: Access from the menu to dim all inactive paragraphs!"#
     )

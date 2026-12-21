@@ -53,6 +53,8 @@ pub struct Prefs {
     pub show_formatting_toolbar: bool,
     #[serde(default)]
     pub source_mode: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_mode: Option<String>,
     #[serde(default)]
     pub is_maximized: bool,
     #[serde(default)]
@@ -91,6 +93,7 @@ impl Default for Prefs {
             typewriter_mode: false,
             show_formatting_toolbar: true,
             source_mode: false,
+            view_mode: Some("wysiwyg".to_string()),
             is_maximized: false,
             recent_documents: Vec::new(),
             window_bounds: WindowBounds::default(),
@@ -108,6 +111,7 @@ pub struct PartialPrefs {
     pub typewriter_mode: Option<bool>,
     pub show_formatting_toolbar: Option<bool>,
     pub source_mode: Option<bool>,
+    pub view_mode: Option<String>,
     pub is_maximized: Option<bool>,
     pub recent_documents: Option<Vec<RecentDocument>>,
     pub window_bounds: Option<WindowBounds>,
@@ -135,6 +139,15 @@ impl Prefs {
         }
         if let Some(v) = partial.source_mode {
             self.source_mode = v;
+        }
+        if let Some(v) = partial.view_mode {
+            let normalized = match v.as_str() {
+                "source" => "source",
+                "split" => "split",
+                _ => "wysiwyg",
+            };
+            self.view_mode = Some(normalized.to_string());
+            self.source_mode = normalized == "source";
         }
         if let Some(v) = partial.is_maximized {
             self.is_maximized = v;
@@ -263,5 +276,33 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(prefs.font_size, 21);
+    }
+
+    #[test]
+    fn view_mode_normalizes_and_syncs_source_mode() {
+        let mut prefs: Prefs = serde_json::from_str(r#"{"sourceMode":true}"#).unwrap();
+        assert!(prefs.source_mode);
+        assert_eq!(prefs.view_mode, None);
+
+        prefs.apply_partial(PartialPrefs {
+            view_mode: Some("split".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(prefs.view_mode.as_deref(), Some("split"));
+        assert!(!prefs.source_mode);
+
+        prefs.apply_partial(PartialPrefs {
+            view_mode: Some("source".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(prefs.view_mode.as_deref(), Some("source"));
+        assert!(prefs.source_mode);
+
+        prefs.apply_partial(PartialPrefs {
+            view_mode: Some("invalid".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(prefs.view_mode.as_deref(), Some("wysiwyg"));
+        assert!(!prefs.source_mode);
     }
 }

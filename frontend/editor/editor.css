@@ -465,9 +465,159 @@ body.focus-mode #editor > *.focus-active {
 
 /* --- Plain-Text Markdown Source Mode with Syntax Highlighting --- */
 
+.hidden,
 #editor.hidden,
-#source-container.hidden {
+#source-container.hidden,
+#source-pane.hidden,
+#wysiwyg-pane.hidden,
+#split-divider.hidden {
   display: none;
+}
+
+.pane-header {
+  display: none;
+}
+
+/* --- Side-by-Side (Split) View Mode: Source Code (Left) + WYSIWYG (Right) --- */
+
+body.split-mode {
+  overflow: hidden;
+}
+
+body.split-mode #editor-wrapper {
+  max-width: none;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: row;
+  overflow: hidden;
+}
+
+body.split-mode .editor-pane {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+body.split-mode #source-pane {
+  flex: 0 0 var(--split-left-pct, 50%);
+  background-color: var(--bg-color);
+}
+
+body.split-mode #wysiwyg-pane {
+  flex: 1 1 0;
+  background-color: var(--bg-color);
+}
+
+body.split-mode .pane-header {
+  display: flex;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  padding: 7px 24px;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background-color: var(--bg-color);
+  border-bottom: 1px solid var(--border-color);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+body.split-mode .editor-pane.pane-active .pane-header {
+  color: var(--accent-color);
+}
+
+body.split-mode #source-container,
+body.split-mode #editor {
+  padding: 24px 28px 140px 28px;
+  flex: 1 0 auto;
+}
+
+body.split-mode #split-divider {
+  display: block;
+  flex: 0 0 5px;
+  width: 5px;
+  cursor: col-resize;
+  position: relative;
+  background-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+body.split-mode #split-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 1px;
+  background-color: var(--border-color);
+  transition: background-color 0.15s ease, width 0.15s ease, left 0.15s ease;
+}
+
+body.split-mode #split-divider:hover::before,
+body.split-mode #split-divider.dragging::before,
+body.split-mode #split-divider:focus-visible::before {
+  background-color: var(--accent-color);
+  left: 1px;
+  width: 3px;
+}
+
+body.split-mode.resizing-split {
+  cursor: col-resize;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+@media (max-width: 640px) {
+  body.split-mode #editor-wrapper {
+    flex-direction: column;
+  }
+
+  body.split-mode #source-pane {
+    flex: 0 0 var(--split-left-pct, 50%);
+    height: auto;
+  }
+
+  body.split-mode #wysiwyg-pane {
+    flex: 1 1 0;
+    height: auto;
+  }
+
+  body.split-mode #split-divider {
+    flex: 0 0 5px;
+    width: 100%;
+    height: 5px;
+    cursor: row-resize;
+  }
+
+  body.split-mode #split-divider::before {
+    left: 0;
+    right: 0;
+    top: 2px;
+    bottom: auto;
+    width: auto;
+    height: 1px;
+  }
+
+  body.split-mode #split-divider:hover::before,
+  body.split-mode #split-divider.dragging::before {
+    top: 1px;
+    height: 3px;
+    width: auto;
+    left: 0;
+  }
 }
 
 #source-container {

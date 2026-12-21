@@ -2,6 +2,10 @@
 (function () {
   'use strict';
 
+  const editorWrapper = document.getElementById('editor-wrapper');
+  const sourcePane = document.getElementById('source-pane');
+  const wysiwygPane = document.getElementById('wysiwyg-pane');
+  const splitDivider = document.getElementById('split-divider');
   const editor = document.getElementById('editor');
   const sourceContainer = document.getElementById('source-container');
   const sourceHighlight = document.getElementById('source-highlight');
@@ -9,7 +13,14 @@
   let isDirty = false;
   let focusModeEnabled = false;
   let typewriterModeEnabled = false;
-  let sourceModeEnabled = false;
+  let viewMode = 'wysiwyg'; // 'wysiwyg' | 'source' | 'split'
+  let sourceModeEnabled = false; // kept in sync with viewMode === 'source'
+  let lastActivePane = 'wysiwyg'; // 'source' | 'wysiwyg'
+  let isSyncingSplit = false;
+  let splitSourceToWysiwygTimer = null;
+  let splitWysiwygToSourceTimer = null;
+  let splitScrollLock = null;
+  let splitScrollLockTimer = null;
   let pristineRawMarkdown = null;
   let headingIdCounter = 0;
   let searchMatches = [];
@@ -19,6 +30,91 @@
   let sourceFindIndex = -1;
   let savedRange = null;
   let savedSourceSelection = null;
+
+  function isSourceVisible() {
+    return viewMode === 'source' || viewMode === 'split';
+  }
+
+  function isWysiwygVisible() {
+    return viewMode === 'wysiwyg' || viewMode === 'split';
+  }
+
+  function isSourceActive() {
+    return viewMode === 'source' || (viewMode === 'split' && lastActivePane === 'source');
+  }
+
+  function setClass(el, cls, enabled) {
+    if (!el || !el.classList) return;
+    if (enabled) el.classList.add(cls);
+    else el.classList.remove(cls);
+  }
+
+  function setActivePane(pane) {
+    lastActivePane = pane === 'source' ? 'source' : 'wysiwyg';
+    setClass(sourcePane, 'pane-active', viewMode === 'split' && lastActivePane === 'source');
+    setClass(wysiwygPane, 'pane-active', viewMode === 'split' && lastActivePane === 'wysiwyg');
+  }
+
+  function syncSourceToWysiwygNow() {
+    if (splitSourceToWysiwygTimer) {
+      clearTimeout(splitSourceToWysiwygTimer);
+      splitSourceToWysiwygTimer = null;
+    }
+    if (viewMode !== 'split' || isSyncingSplit || !sourceEditor || !editor) return;
+    isSyncingSplit = true;
+    try {
+      editor.innerHTML = markdownToHtml(sourceEditor.value || '');
+      hydrateLocalImages();
+    } finally {
+      isSyncingSplit = false;
+    }
+  }
+
+  function scheduleSourceToWysiwygSync() {
+    if (viewMode !== 'split' || isSyncingSplit) return;
+    if (splitSourceToWysiwygTimer) clearTimeout(splitSourceToWysiwygTimer);
+    splitSourceToWysiwygTimer = setTimeout(() => {
+      splitSourceToWysiwygTimer = null;
+      syncSourceToWysiwygNow();
+    }, 25);
+  }
+
+  function syncWysiwygToSourceNow() {
+    if (splitWysiwygToSourceTimer) {
+      clearTimeout(splitWysiwygToSourceTimer);
+      splitWysiwygToSourceTimer = null;
+    }
+    if (viewMode !== 'split' || isSyncingSplit || !sourceEditor || !editor) return;
+    isSyncingSplit = true;
+    try {
+      const md = htmlToMarkdown();
+      if (sourceEditor.value !== md) {
+        sourceEditor.value = md;
+      }
+      if (sourceFindQuery) recomputeSourceFindMatches();
+      renderSourceHighlight();
+    } finally {
+      isSyncingSplit = false;
+    }
+  }
+
+  function scheduleWysiwygToSourceSync() {
+    if (viewMode !== 'split' || isSyncingSplit) return;
+    if (splitWysiwygToSourceTimer) clearTimeout(splitWysiwygToSourceTimer);
+    splitWysiwygToSourceTimer = setTimeout(() => {
+      splitWysiwygToSourceTimer = null;
+      syncWysiwygToSourceNow();
+    }, 25);
+  }
+
+  function flushSplitSync() {
+    if (splitSourceToWysiwygTimer) {
+      syncSourceToWysiwygNow();
+    }
+    if (splitWysiwygToSourceTimer) {
+      syncWysiwygToSourceNow();
+    }
+  }
 
   // --- Utility Functions ---
 
@@ -379,7 +475,7 @@
   }
 
   function hydrateLocalImages() {
-    if (sourceModeEnabled || !editor) return;
+    if (!isWysiwygVisible() || !editor) return;
     if (!window.AndroidApp || typeof window.AndroidApp.resolveLocalImage !== 'function') return;
     const imgs = editor.querySelectorAll('img[data-src]');
     imgs.forEach((img) => {
@@ -697,7 +793,7 @@
   }
 
   function renderSourceHighlight() {
-    if (!sourceModeEnabled || !sourceHighlight || !sourceEditor) return;
+    if (!isSourceVisible() || !sourceHighlight || !sourceEditor) return;
     const text = sourceEditor.value || '';
     const lines = text.split('\n');
     const paraRange = getSourceActiveParagraphRange(lines);
@@ -811,7 +907,7 @@
   }
 
   function updateSourceFocusClasses() {
-    if (!sourceModeEnabled || !focusModeEnabled || !sourceHighlight || !sourceEditor) return;
+    if (!isSourceVisible() || !focusModeEnabled || !sourceHighlight || !sourceEditor) return;
     const lines = (sourceEditor.value || '').split('\n');
     const paraRange = getSourceActiveParagraphRange(lines);
     if (!paraRange) return;
@@ -959,6 +1055,9 @@
       recomputeSourceFindMatches();
     }
     renderSourceHighlight();
+    if (viewMode === 'split') {
+      scheduleSourceToWysiwygSync();
+    }
     updateStatistics();
     updateOutline();
     updateTypewriterMode();
@@ -1814,7 +1913,7 @@
     let line = 1;
     let col = 1;
 
-    if (sourceModeEnabled && sourceEditor) {
+    if (isSourceActive() && sourceEditor) {
       text = sourceEditor.value || '';
       const pos = sourceEditor.selectionStart || 0;
       const preText = text.slice(0, pos);
@@ -1849,7 +1948,7 @@
   function updateOutline() {
     const outline = [];
 
-    if (sourceModeEnabled && sourceEditor) {
+    if (isSourceVisible() && sourceEditor && (viewMode === 'source' || lastActivePane === 'source')) {
       const lines = (sourceEditor.value || '').split('\n');
       let fenceChar = null;
       let fenceLen = 0;
@@ -1914,25 +2013,26 @@
 
   function updateFocusMode() {
     if (!focusModeEnabled) return;
-    if (sourceModeEnabled) {
+    if (isSourceVisible()) {
       updateSourceFocusClasses();
-      return;
     }
-    const active = getActiveBlock();
-    editor.childNodes.forEach(child => {
-      if (child.nodeType === Node.ELEMENT_NODE) {
-        if (child === active) {
-          child.classList.add('focus-active');
-        } else {
-          child.classList.remove('focus-active');
+    if (isWysiwygVisible()) {
+      const active = getActiveBlock();
+      editor.childNodes.forEach(child => {
+        if (child.nodeType === Node.ELEMENT_NODE) {
+          if (child === active) {
+            child.classList.add('focus-active');
+          } else {
+            child.classList.remove('focus-active');
+          }
         }
-      }
-    });
+      });
+    }
   }
 
   function updateTypewriterMode() {
     if (!typewriterModeEnabled) return;
-    if (sourceModeEnabled && sourceEditor && sourceHighlight) {
+    if (isSourceActive() && sourceEditor && sourceHighlight) {
       const lines = (sourceEditor.value || '').split('\n');
       const para = getSourceActiveParagraphRange(lines);
       if (!para) return;
@@ -1943,7 +2043,11 @@
           const targetY = window.innerHeight * 0.45;
           const diff = rect.top - targetY;
           if (Math.abs(diff) > 20) {
-            window.scrollBy({ top: diff, behavior: 'smooth' });
+            if (viewMode === 'split' && sourcePane) {
+              sourcePane.scrollBy({ top: diff, behavior: 'smooth' });
+            } else {
+              window.scrollBy({ top: diff, behavior: 'smooth' });
+            }
           }
         }
       }
@@ -1957,16 +2061,42 @@
       const targetY = window.innerHeight * 0.45;
       const diff = rect.top - targetY;
       if (Math.abs(diff) > 20) {
-        window.scrollBy({ top: diff, behavior: 'smooth' });
+        if (viewMode === 'split' && wysiwygPane) {
+          wysiwygPane.scrollBy({ top: diff, behavior: 'smooth' });
+        } else {
+          window.scrollBy({ top: diff, behavior: 'smooth' });
+        }
       }
     }
   }
 
   // --- Typora-Style Live Input Trigger Handlers ---
 
+  editor.addEventListener('focus', () => {
+    setActivePane('wysiwyg');
+    updateStatistics();
+  });
+
+  editor.addEventListener('mousedown', () => {
+    setActivePane('wysiwyg');
+  });
+
   editor.addEventListener('input', (e) => {
+    if (isSyncingSplit) return;
+    setActivePane('wysiwyg');
     isDirty = true;
     pristineRawMarkdown = null;
+
+    // Auto-transform markdown block and inline shortcuts upon space
+    if (e.inputType === 'insertText' && (e.data === ' ' || e.data === '\u00A0')) {
+      if (!handleBlockTransform()) {
+        handleInlineTransform();
+      }
+    }
+
+    if (viewMode === 'split') {
+      scheduleWysiwygToSourceSync();
+    }
     updateStatistics();
     updateOutline();
     updateFocusMode();
@@ -1975,24 +2105,29 @@
     if (window.AndroidApp && window.AndroidApp.onContentChanged) {
       window.AndroidApp.onContentChanged();
     }
-
-    // Auto-transform markdown block and inline shortcuts upon space
-    if (e.inputType === 'insertText' && (e.data === ' ' || e.data === '\u00A0')) {
-      if (!handleBlockTransform()) {
-        handleInlineTransform();
-      }
-    }
   });
 
   // --- Source Mode Event Listeners ---
 
   if (sourceEditor) {
+    sourceEditor.addEventListener('focus', () => {
+      setActivePane('source');
+      updateStatistics();
+    });
+
+    sourceEditor.addEventListener('mousedown', () => {
+      setActivePane('source');
+    });
+
     sourceEditor.addEventListener('input', () => {
+      if (isSyncingSplit) return;
+      setActivePane('source');
       handleSourceChanged();
     });
 
     const onSourceCaretMove = () => {
-      if (!sourceModeEnabled) return;
+      if (!isSourceVisible()) return;
+      setActivePane('source');
       updateStatistics();
       updateSourceFocusClasses();
       updateTypewriterMode();
@@ -2025,6 +2160,11 @@
           e.preventDefault();
           if (window.AndroidApp && window.AndroidApp.requestToggleSourceMode) {
             window.AndroidApp.requestToggleSourceMode();
+          }
+        } else if (key === '\\' && !e.shiftKey) {
+          e.preventDefault();
+          if (window.AndroidApp && window.AndroidApp.requestToggleSplitMode) {
+            window.AndroidApp.requestToggleSplitMode();
           }
         } else if (key === 'b') {
           e.preventDefault();
@@ -2319,6 +2459,7 @@
       } else {
         document.execCommand('indent', false, null);
       }
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
       return;
     }
 
@@ -2351,6 +2492,7 @@
               sel.addRange(caret);
               isDirty = true;
               pristineRawMarkdown = null;
+              if (viewMode === 'split') scheduleWysiwygToSourceSync();
               updateStatistics();
               updateOutline();
               updateFocusMode();
@@ -2372,15 +2514,23 @@
         if (window.AndroidApp && window.AndroidApp.requestToggleSourceMode) {
           window.AndroidApp.requestToggleSourceMode();
         }
+      } else if (key === '\\' && !e.shiftKey) {
+        e.preventDefault();
+        if (window.AndroidApp && window.AndroidApp.requestToggleSplitMode) {
+          window.AndroidApp.requestToggleSplitMode();
+        }
       } else if (key === 'b') {
         e.preventDefault();
         document.execCommand('bold', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === 'i') {
         e.preventDefault();
         document.execCommand('italic', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (e.shiftKey && key === 'x') {
         e.preventDefault();
         document.execCommand('strikeThrough', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === 'e' && !e.shiftKey) {
         e.preventDefault();
         window.editor.toggleInlineCode();
@@ -2410,21 +2560,27 @@
       } else if (key === '1') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h1');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === '2') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h2');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === '3') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h3');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === '4') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h4');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === '5') {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h5');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (key === '6' && !e.shiftKey) {
         e.preventDefault();
         document.execCommand('formatBlock', false, 'h6');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       } else if (e.shiftKey && (key === '0' || e.key === ')' || e.code === 'Digit0')) {
         e.preventDefault();
         setParagraph();
@@ -2465,6 +2621,7 @@
         }
         isDirty = true;
         pristineRawMarkdown = null;
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
         if (window.AndroidApp && window.AndroidApp.onContentChanged) {
           window.AndroidApp.onContentChanged();
         }
@@ -2578,6 +2735,8 @@
     }
 
     isDirty = true;
+    pristineRawMarkdown = null;
+    if (viewMode === 'split') scheduleWysiwygToSourceSync();
     updateStatistics();
     updateOutline();
     updateFocusMode();
@@ -2586,20 +2745,109 @@
     }
   }
 
+  // --- Side-by-Side Split Divider Drag & Proportional Scroll Sync ---
+
+  if (splitDivider && editorWrapper) {
+    let isDraggingSplit = false;
+    let splitPct = 50;
+
+    const applySplitPct = (pct) => {
+      splitPct = Math.max(20, Math.min(80, pct));
+      document.documentElement.style.setProperty('--split-left-pct', `${splitPct.toFixed(2)}%`);
+    };
+
+    const onPointerMove = (e) => {
+      if (!isDraggingSplit) return;
+      const rect = editorWrapper.getBoundingClientRect();
+      const isStacked = window.innerWidth <= 640;
+      if (isStacked && rect.height > 0) {
+        applySplitPct(((e.clientY - rect.top) / rect.height) * 100);
+      } else if (rect.width > 0) {
+        applySplitPct(((e.clientX - rect.left) / rect.width) * 100);
+      }
+    };
+
+    const stopDrag = () => {
+      if (!isDraggingSplit) return;
+      isDraggingSplit = false;
+      splitDivider.classList.remove('dragging');
+      document.body.classList.remove('resizing-split');
+    };
+
+    splitDivider.addEventListener('pointerdown', (e) => {
+      if (viewMode !== 'split') return;
+      e.preventDefault();
+      isDraggingSplit = true;
+      splitDivider.classList.add('dragging');
+      document.body.classList.add('resizing-split');
+      if (splitDivider.setPointerCapture) {
+        try { splitDivider.setPointerCapture(e.pointerId); } catch {}
+      }
+    });
+
+    splitDivider.addEventListener('pointermove', onPointerMove);
+    splitDivider.addEventListener('pointerup', stopDrag);
+    splitDivider.addEventListener('pointercancel', stopDrag);
+    window.addEventListener('mousemove', onPointerMove);
+    window.addEventListener('mouseup', stopDrag);
+
+    splitDivider.addEventListener('dblclick', () => {
+      applySplitPct(50);
+    });
+
+    splitDivider.addEventListener('keydown', (e) => {
+      if (viewMode !== 'split') return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        applySplitPct(splitPct - 2);
+      } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        applySplitPct(splitPct + 2);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        applySplitPct(50);
+      }
+    });
+  }
+
+  if (sourcePane && wysiwygPane) {
+    const syncPaneScroll = (fromPane, toPane, lockName) => {
+      if (viewMode !== 'split') return;
+      if (splitScrollLock && splitScrollLock !== lockName) return;
+      splitScrollLock = lockName;
+      clearTimeout(splitScrollLockTimer);
+      const fromMax = fromPane.scrollHeight - fromPane.clientHeight;
+      const toMax = toPane.scrollHeight - toPane.clientHeight;
+      if (fromMax > 0 && toMax > 0) {
+        const ratio = fromPane.scrollTop / fromMax;
+        toPane.scrollTop = Math.round(ratio * toMax);
+      }
+      splitScrollLockTimer = setTimeout(() => {
+        splitScrollLock = null;
+      }, 60);
+    };
+
+    sourcePane.addEventListener('scroll', () => syncPaneScroll(sourcePane, wysiwygPane, 'source'));
+    wysiwygPane.addEventListener('scroll', () => syncPaneScroll(wysiwygPane, sourcePane, 'wysiwyg'));
+  }
+
   // --- Public API for Android WebView Bridge ---
 
   window.editor = {
     // Set Markdown content
     setContent: function (markdown) {
+      if (splitSourceToWysiwygTimer) { clearTimeout(splitSourceToWysiwygTimer); splitSourceToWysiwygTimer = null; }
+      if (splitWysiwygToSourceTimer) { clearTimeout(splitWysiwygToSourceTimer); splitWysiwygToSourceTimer = null; }
       const normalized = (markdown || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       pristineRawMarkdown = normalized;
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceVisible() && sourceEditor) {
         sourceEditor.value = normalized;
         sourceFindMatches = [];
         sourceFindIndex = -1;
         if (sourceFindQuery) recomputeSourceFindMatches();
         renderSourceHighlight();
-      } else {
+      }
+      if (isWysiwygVisible()) {
         editor.innerHTML = markdownToHtml(normalized);
         hydrateLocalImages();
       }
@@ -2615,18 +2863,23 @@
 
     // Get current Markdown content
     getContent: function () {
-      if (sourceModeEnabled && sourceEditor) {
-        return sourceEditor.value;
-      }
+      flushSplitSync();
       if (!isDirty && pristineRawMarkdown !== null) {
         return pristineRawMarkdown;
+      }
+      if (viewMode === 'source' && sourceEditor) {
+        return sourceEditor.value;
+      }
+      if (viewMode === 'split' && sourceEditor) {
+        return lastActivePane === 'wysiwyg' ? htmlToMarkdown() : sourceEditor.value;
       }
       return htmlToMarkdown();
     },
 
     // Render current document as HTML (used by Export HTML / PDF even in Source Mode)
     getRenderedHtml: function () {
-      if (sourceModeEnabled && sourceEditor) {
+      flushSplitSync();
+      if (viewMode === 'source' && sourceEditor) {
         return markdownToHtml(sourceEditor.value);
       }
       return editor.innerHTML;
@@ -2637,49 +2890,77 @@
     },
 
     isSourceMode: function () {
-      return sourceModeEnabled;
+      return viewMode === 'source';
     },
 
-    setSourceMode: function (enabled) {
-      const next = !!enabled;
-      if (next === sourceModeEnabled) return;
+    getViewMode: function () {
+      return viewMode;
+    },
 
+    getActivePane: function () {
+      return isSourceActive() ? 'source' : 'wysiwyg';
+    },
+
+    setViewMode: function (mode) {
+      const nextMode = mode === 'source' ? 'source' : (mode === 'split' ? 'split' : 'wysiwyg');
+      if (nextMode === viewMode) return;
+
+      flushSplitSync();
       const wasDirty = isDirty;
 
-      if (next) {
-        const md = (!isDirty && pristineRawMarkdown !== null)
-          ? pristineRawMarkdown
-          : htmlToMarkdown();
-        sourceModeEnabled = true;
-        editor.classList.add('hidden');
-        editor.setAttribute('aria-hidden', 'true');
-        if (sourceContainer && sourceEditor) {
-          sourceContainer.classList.remove('hidden');
-          sourceContainer.setAttribute('aria-hidden', 'false');
-          sourceEditor.value = md;
-          sourceEditor.setSelectionRange(0, 0);
-        }
-        document.body.classList.add('source-mode');
+      let md = '';
+      if (!isDirty && pristineRawMarkdown !== null) {
+        md = pristineRawMarkdown;
+      } else if (viewMode === 'source' && sourceEditor) {
+        md = sourceEditor.value;
+      } else if (viewMode === 'split' && sourceEditor) {
+        md = lastActivePane === 'wysiwyg' ? htmlToMarkdown() : sourceEditor.value;
+      } else {
+        md = htmlToMarkdown();
+      }
+
+      viewMode = nextMode;
+      sourceModeEnabled = nextMode === 'source';
+
+      const srcHost = sourcePane || sourceContainer;
+      const wysHost = wysiwygPane || editor;
+
+      if (srcHost) {
+        const showSrc = isSourceVisible();
+        setClass(srcHost, 'hidden', !showSrc);
+        srcHost.setAttribute('aria-hidden', showSrc ? 'false' : 'true');
+      }
+      if (wysHost) {
+        const showWys = isWysiwygVisible();
+        setClass(wysHost, 'hidden', !showWys);
+        wysHost.setAttribute('aria-hidden', showWys ? 'false' : 'true');
+      }
+      if (splitDivider) {
+        setClass(splitDivider, 'hidden', nextMode !== 'split');
+      }
+
+      setClass(document.body, 'source-mode', nextMode === 'source');
+      setClass(document.body, 'split-mode', nextMode === 'split');
+
+      if (isSourceVisible() && sourceEditor) {
+        sourceEditor.value = md;
+        sourceEditor.setSelectionRange(0, 0);
         sourceFindMatches = [];
         sourceFindIndex = -1;
         if (sourceFindQuery) recomputeSourceFindMatches();
         renderSourceHighlight();
-      } else {
-        const md = sourceEditor ? sourceEditor.value : '';
-        sourceModeEnabled = false;
-        if (sourceContainer) {
-          sourceContainer.classList.add('hidden');
-          sourceContainer.setAttribute('aria-hidden', 'true');
-        }
-        editor.classList.remove('hidden');
-        editor.setAttribute('aria-hidden', 'false');
+      }
+
+      if (isWysiwygVisible()) {
         editor.innerHTML = markdownToHtml(md);
         hydrateLocalImages();
-        if (!wasDirty) {
-          pristineRawMarkdown = md;
-        }
-        document.body.classList.remove('source-mode');
       }
+
+      if (!wasDirty) {
+        pristineRawMarkdown = md;
+      }
+
+      setActivePane(nextMode === 'wysiwyg' ? 'wysiwyg' : 'source');
 
       isDirty = wasDirty;
       updateStatistics();
@@ -2688,8 +2969,12 @@
       window.editor.focus();
     },
 
+    setSourceMode: function (enabled) {
+      this.setViewMode(enabled ? 'source' : 'wysiwyg');
+    },
+
     focus: function () {
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         sourceEditor.focus();
       } else {
         editor.focus();
@@ -2697,11 +2982,32 @@
     },
 
     // Formatting commands
-    toggleBold: () => sourceModeEnabled ? wrapSourceSelection('**', 'bold text') : document.execCommand('bold', false, null),
-    toggleItalic: () => sourceModeEnabled ? wrapSourceSelection('*', 'italic text') : document.execCommand('italic', false, null),
-    toggleStrike: () => sourceModeEnabled ? wrapSourceSelection('~~', 'strikethrough') : document.execCommand('strikeThrough', false, null),
+    toggleBold: () => {
+      if (isSourceActive()) {
+        wrapSourceSelection('**', 'bold text');
+      } else {
+        document.execCommand('bold', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
+      }
+    },
+    toggleItalic: () => {
+      if (isSourceActive()) {
+        wrapSourceSelection('*', 'italic text');
+      } else {
+        document.execCommand('italic', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
+      }
+    },
+    toggleStrike: () => {
+      if (isSourceActive()) {
+        wrapSourceSelection('~~', 'strikethrough');
+      } else {
+        document.execCommand('strikeThrough', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
+      }
+    },
     toggleInlineCode: () => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         wrapSourceSelection('`', 'code');
         return;
       }
@@ -2732,44 +3038,51 @@
       }
       isDirty = true;
       pristineRawMarkdown = null;
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
       updateStatistics();
       if (window.AndroidApp && window.AndroidApp.onContentChanged) {
         window.AndroidApp.onContentChanged();
       }
     },
-    setParagraph: () => sourceModeEnabled ? setSourceParagraph() : setParagraph(),
+    setParagraph: () => isSourceActive() ? setSourceParagraph() : setParagraph(),
     setHeading: (level) => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         if (level === 0) setSourceParagraph();
         else setSourceHeading(level);
       } else {
         if (level === 0) setParagraph();
-        else document.execCommand('formatBlock', false, `h${level}`);
+        else {
+          document.execCommand('formatBlock', false, `h${level}`);
+          if (viewMode === 'split') scheduleWysiwygToSourceSync();
+        }
       }
     },
     insertBulletList: () => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         prefixSourceLines((line) => /^\s*[-\*\+]\s+/.test(line) ? line.replace(/^\s*[-\*\+]\s+/, '') : `- ${line}`);
       } else {
         document.execCommand('insertUnorderedList', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       }
     },
     insertNumberedList: () => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         prefixSourceLines((line, idx) => /^\s*\d+\.\s+/.test(line) ? line.replace(/^\s*\d+\.\s+/, '') : `${idx + 1}. ${line}`);
       } else {
         document.execCommand('insertOrderedList', false, null);
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       }
     },
     insertQuote: () => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         prefixSourceLines((line) => /^\s*>\s?/.test(line) ? line.replace(/^\s*>\s?/, '') : `> ${line}`);
       } else {
         document.execCommand('formatBlock', false, 'blockquote');
+        if (viewMode === 'split') scheduleWysiwygToSourceSync();
       }
     },
     insertHorizontalRule: () => {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         insertSourceBlock('---');
         return;
       }
@@ -2799,6 +3112,7 @@
       }
       isDirty = true;
       pristineRawMarkdown = null;
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
       updateStatistics();
       updateOutline();
       updateFocusMode();
@@ -2807,37 +3121,49 @@
       }
     },
     undo: () => {
-      if (sourceModeEnabled && sourceEditor) sourceEditor.focus();
+      if (isSourceActive() && sourceEditor) sourceEditor.focus();
       document.execCommand('undo', false, null);
-      if (sourceModeEnabled) renderSourceHighlight();
+      if (isSourceActive()) {
+        renderSourceHighlight();
+        if (viewMode === 'split') scheduleSourceToWysiwygSync();
+      } else if (viewMode === 'split') {
+        scheduleWysiwygToSourceSync();
+      }
     },
     redo: () => {
-      if (sourceModeEnabled && sourceEditor) sourceEditor.focus();
+      if (isSourceActive() && sourceEditor) sourceEditor.focus();
       document.execCommand('redo', false, null);
-      if (sourceModeEnabled) renderSourceHighlight();
+      if (isSourceActive()) {
+        renderSourceHighlight();
+        if (viewMode === 'split') scheduleSourceToWysiwygSync();
+      } else if (viewMode === 'split') {
+        scheduleWysiwygToSourceSync();
+      }
     },
 
     insertTaskList: function () {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         prefixSourceLines((line) => /^\s*[-\*\+]\s+\[[ xX]\]\s+/.test(line) ? line.replace(/^\s*[-\*\+]\s+\[[ xX]\]\s+/, '') : `- [ ] ${line || 'Task item'}`);
         return;
       }
       const html = '<ul><li class="task-item"><input type="checkbox"><span>Task item</span></li></ul>';
       document.execCommand('insertHTML', false, html);
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
     },
 
     insertCodeBlock: function (lang = 'javascript') {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         const snippet = `\`\`\`${lang}\n// Write code here\n\`\`\``;
         insertSourceBlock(snippet, lang.length + 4, lang.length + 4 + '// Write code here'.length);
         return;
       }
       const html = `<pre data-lang="${lang}"><div class="code-header"><span>${lang}</span></div><code>// Write code here\n</code></pre><p><br></p>`;
       document.execCommand('insertHTML', false, html);
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
     },
 
     insertTable: function (rows = 3, cols = 3) {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         const header = '| ' + Array.from({ length: cols }, (_, c) => `Header ${c + 1}`).join(' | ') + ' |';
         const sep = '| ' + Array.from({ length: cols }, () => '---').join(' | ') + ' |';
         const body = Array.from({ length: Math.max(1, rows - 1) }, (_, r) =>
@@ -2860,20 +3186,22 @@
       }
       tHtml += '</tbody></table><p><br></p>';
       document.execCommand('insertHTML', false, tHtml);
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
     },
 
     insertMathBlock: function (formula = 'E = mc^2') {
-      if (sourceModeEnabled) {
+      if (isSourceActive()) {
         const snippet = `$$\n${formula}\n$$`;
         insertSourceBlock(snippet, 3, 3 + formula.length);
         return;
       }
       const html = `<div class="math-block" data-math="${escapeHtml(formula)}">\\[${escapeHtml(formula)}\\]</div><p><br></p>`;
       document.execCommand('insertHTML', false, html);
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
     },
 
     prepareInsertLink: function () {
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         savedSourceSelection = {
           start: sourceEditor.selectionStart,
           end: sourceEditor.selectionEnd
@@ -2908,7 +3236,7 @@
         return;
       }
       const cleanTitle = (title || '').trim();
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         const start = savedSourceSelection ? savedSourceSelection.start : sourceEditor.selectionStart;
         const end = savedSourceSelection ? savedSourceSelection.end : sourceEditor.selectionEnd;
         const selected = sourceEditor.value.slice(start, end).trim();
@@ -2928,16 +3256,18 @@
       }
       const displayText = text || url;
       const titleAttr = cleanTitle ? ` title="${escapeHtml(cleanTitle)}"` : '';
-      document.execCommand('insertHTML', false, `<a href="${escapeHtml(url)}"${titleAttr} target="_blank">${escapeHtml(displayText)}</a>&nbsp;`);
+      const targetAttr = url.startsWith('#') ? '' : ' target="_blank"';
+      document.execCommand('insertHTML', false, `<a href="${escapeHtml(url)}"${titleAttr}${targetAttr}>${escapeHtml(displayText)}</a>&nbsp;`);
       isDirty = true;
       pristineRawMarkdown = null;
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
       if (window.AndroidApp && window.AndroidApp.onContentChanged) {
         window.AndroidApp.onContentChanged();
       }
     },
 
     prepareInsertImage: function () {
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         savedSourceSelection = {
           start: sourceEditor.selectionStart,
           end: sourceEditor.selectionEnd
@@ -2974,7 +3304,7 @@
       const cleanSrc = src.trim();
       const cleanAlt = (alt || '').trim();
       const cleanTitle = (title || '').trim();
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         const start = savedSourceSelection ? savedSourceSelection.start : sourceEditor.selectionStart;
         const end = savedSourceSelection ? savedSourceSelection.end : sourceEditor.selectionEnd;
         const safeTitle = cleanTitle.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
@@ -2995,6 +3325,7 @@
       hydrateLocalImages();
       isDirty = true;
       pristineRawMarkdown = null;
+      if (viewMode === 'split') scheduleWysiwygToSourceSync();
       if (window.AndroidApp && window.AndroidApp.onContentChanged) {
         window.AndroidApp.onContentChanged();
       }
@@ -3002,7 +3333,7 @@
 
     // Outline navigation
     scrollToHeading: function (id) {
-      if (sourceModeEnabled && sourceEditor && id && id.startsWith('src-line-')) {
+      if (isSourceVisible() && sourceEditor && id && id.startsWith('src-line-')) {
         const targetLine = parseInt(id.slice('src-line-'.length), 10);
         const lines = (sourceEditor.value || '').split('\n');
         let charOffset = 0;
@@ -3021,6 +3352,19 @@
             el.style.backgroundColor = '';
           }, 1200);
         }
+        if (viewMode === 'split' && targetLine >= 0 && targetLine < lines.length) {
+          const hMatch = lines[targetLine].match(/^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+\s*)?$/);
+          if (hMatch) {
+            const wantSlug = slugifyHeading(hMatch[1].replace(/\s*\{#[A-Za-z0-9_-]+\}\s*$/, ''));
+            const inlineMatch = hMatch[1].match(/\{#([A-Za-z0-9_-]+)\}\s*$/);
+            const wysTarget =
+              (inlineMatch && document.getElementById(inlineMatch[1])) ||
+              (wantSlug && document.getElementById(wantSlug));
+            if (wysTarget) {
+              wysTarget.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          }
+        }
         return;
       }
       const el = document.getElementById(id);
@@ -3030,13 +3374,32 @@
         setTimeout(() => {
           el.style.backgroundColor = '';
         }, 1200);
+        if (viewMode === 'split' && sourceEditor) {
+          const slug = id;
+          const lines = (sourceEditor.value || '').split('\n');
+          for (let idx = 0; idx < lines.length; idx++) {
+            if (parseStandaloneAnchorLine(lines[idx]) === slug) {
+              const srcLine = document.getElementById(`src-line-${idx}`);
+              if (srcLine) srcLine.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              break;
+            }
+            const hm = lines[idx].match(/^\s{0,3}#{1,6}\s+(.*?)(?:\s+#+\s*)?$/);
+            if (hm && slugifyHeading(hm[1].replace(/\s*\{#[A-Za-z0-9_-]+\}\s*$/, '')) === slug.toLowerCase()) {
+              const srcLine = document.getElementById(`src-line-${idx}`);
+              if (srcLine) srcLine.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              break;
+            }
+          }
+        }
       }
     },
 
     scrollToAnchor: function (anchorId) {
       const targetId = String(anchorId || '').replace(/^#/, '').trim();
       if (!targetId) return false;
-      if (sourceModeEnabled && sourceEditor) {
+      let jumped = false;
+
+      if (isSourceVisible() && sourceEditor) {
         const lines = (sourceEditor.value || '').split('\n');
         let foundLine = -1;
         for (let idx = 0; idx < lines.length; idx++) {
@@ -3054,10 +3417,15 @@
           }
         }
         if (foundLine !== -1) {
-          this.scrollToHeading(`src-line-${foundLine}`);
-          return true;
+          if (viewMode === 'source') {
+            this.scrollToHeading(`src-line-${foundLine}`);
+            return true;
+          }
+          const srcLineEl = document.getElementById(`src-line-${foundLine}`);
+          if (srcLineEl) srcLineEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          jumped = true;
         }
-        return false;
+        if (viewMode === 'source') return false;
       }
 
       let el = document.getElementById(targetId);
@@ -3079,7 +3447,7 @@
         }, 1200);
         return true;
       }
-      return false;
+      return jumped;
     },
 
     // Appearance / Themes
@@ -3122,7 +3490,7 @@
         return { count: 0, current: 0 };
       }
 
-      if (sourceModeEnabled && sourceEditor) {
+      if (isSourceActive() && sourceEditor) {
         const isNewQuery = query.toLowerCase() !== sourceFindQuery.toLowerCase();
         sourceFindQuery = query;
         recomputeSourceFindMatches();
@@ -3151,15 +3519,14 @@
     },
 
     clearFind: function () {
-      if (sourceModeEnabled) {
+      if (isSourceVisible()) {
         sourceFindQuery = '';
         sourceFindMatches = [];
         sourceFindIndex = -1;
         renderSourceHighlight();
-        return;
       }
       const sel = window.getSelection();
-      sel.removeAllRanges();
+      if (sel) sel.removeAllRanges();
     }
   };
 
