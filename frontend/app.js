@@ -17,8 +17,7 @@
   const actionSave = document.getElementById('actionSave');
   const actionSearch = document.getElementById('actionSearch');
   const actionOutline = document.getElementById('actionOutline');
-  const actionSourceMode = document.getElementById('actionSourceMode');
-  const actionSplitMode = document.getElementById('actionSplitMode');
+  const actionViewMode = document.getElementById('actionViewMode');
   const actionOverflow = document.getElementById('actionOverflow');
   const overflowMenu = document.getElementById('overflowMenu');
 
@@ -241,18 +240,39 @@
     if (persist) api.savePrefs({ showFormattingToolbar: state.showFormattingToolbar });
   }
 
+  const VIEW_MODE_META = {
+    wysiwyg: {
+      label: 'WYSIWYG',
+      fullName: 'WYSIWYG Mode',
+      nextLabel: 'Side-by-Side',
+      iconPath: 'M14,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V8l-6,-6zm2,16H8v-2h8v2zm0,-4H8v-2h8v2zm-3,-5V3.5L18.5,9H13z'
+    },
+    split: {
+      label: 'Side-by-Side',
+      fullName: 'Side-by-Side Mode',
+      nextLabel: 'Source Code',
+      iconPath: 'M3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2zm2,0h6v14H5V5zm8,0h6v14h-6V5z'
+    },
+    source: {
+      label: 'Source',
+      fullName: 'Source Code Mode',
+      nextLabel: 'WYSIWYG',
+      iconPath: 'M9.4,16.6L4.8,12l4.6,-4.6L8,6l-6,6 6,6 1.4,-1.4zm5.2,0l4.6,-4.6 -4.6,-4.6L16,6l6,6 -6,6 -1.4,-1.4z'
+    }
+  };
+
   function applyViewMode(mode, persist = true, showFeedback = false) {
     const normalized = mode === 'source' ? 'source' : (mode === 'split' ? 'split' : 'wysiwyg');
+    const meta = VIEW_MODE_META[normalized];
     state.viewMode = normalized;
     state.sourceMode = normalized === 'source';
 
-    if (actionSourceMode) {
-      actionSourceMode.classList.toggle('active', normalized === 'source');
-      actionSourceMode.setAttribute('aria-pressed', String(normalized === 'source'));
-    }
-    if (actionSplitMode) {
-      actionSplitMode.classList.toggle('active', normalized === 'split');
-      actionSplitMode.setAttribute('aria-pressed', String(normalized === 'split'));
+    if (actionViewMode) {
+      actionViewMode.classList.toggle('active', normalized !== 'wysiwyg');
+      actionViewMode.title = `View Mode: ${meta.label} — Click for ${meta.nextLabel}`;
+      actionViewMode.setAttribute('aria-label', `View Mode: ${meta.label} (click for ${meta.nextLabel})`);
+      const pathEl = actionViewMode.querySelector('path');
+      if (pathEl) pathEl.setAttribute('d', meta.iconPath);
     }
 
     document.querySelectorAll('#overflowMenu [data-view-mode]').forEach((btn) => {
@@ -262,8 +282,7 @@
     });
 
     if (tvEditorMode) {
-      const labels = { wysiwyg: 'WYSIWYG', split: 'Side-by-Side', source: 'Source' };
-      tvEditorMode.textContent = labels[normalized];
+      tvEditorMode.textContent = meta.label;
       tvEditorMode.classList.toggle('source-active', normalized !== 'wysiwyg');
     }
 
@@ -278,12 +297,7 @@
       api.savePrefs({ viewMode: normalized, sourceMode: normalized === 'source' });
     }
     if (showFeedback) {
-      const toasts = {
-        wysiwyg: 'WYSIWYG Mode',
-        split: 'Side-by-Side Mode',
-        source: 'Source Code Mode'
-      };
-      showToast(toasts[normalized], 1800);
+      showToast(meta.fullName, 1800);
     }
   }
 
@@ -1383,17 +1397,10 @@
   actionSave.addEventListener('click', () => saveCurrentDocument());
   actionSearch.addEventListener('click', () => toggleSearchBar());
 
-  if (actionSourceMode) {
-    actionSourceMode.addEventListener('mousedown', (e) => e.preventDefault());
-    actionSourceMode.addEventListener('click', () => {
-      applyViewMode(state.viewMode === 'source' ? 'wysiwyg' : 'source', true, true);
-    });
-  }
-
-  if (actionSplitMode) {
-    actionSplitMode.addEventListener('mousedown', (e) => e.preventDefault());
-    actionSplitMode.addEventListener('click', () => {
-      applyViewMode(state.viewMode === 'split' ? 'wysiwyg' : 'split', true, true);
+  if (actionViewMode) {
+    actionViewMode.addEventListener('mousedown', (e) => e.preventDefault());
+    actionViewMode.addEventListener('click', () => {
+      cycleViewMode();
     });
   }
 
@@ -1499,7 +1506,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.8 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.9 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
@@ -1777,8 +1784,6 @@
     const splitShortcutLabel = `${modPrefix}\\`;
     if (menuSourceModeShortcut) menuSourceModeShortcut.textContent = sourceShortcutLabel;
     if (menuSplitModeShortcut) menuSplitModeShortcut.textContent = splitShortcutLabel;
-    if (actionSourceMode) actionSourceMode.title = `Source Code Mode (${sourceShortcutLabel})`;
-    if (actionSplitMode) actionSplitMode.title = `Side-by-Side Mode (${splitShortcutLabel})`;
     if (tvEditorMode) tvEditorMode.title = `Cycle View Mode: WYSIWYG / Side-by-Side (${splitShortcutLabel}) / Source Code (${sourceShortcutLabel})`;
     if (btnFontDecrease) btnFontDecrease.title = `Decrease Text Size (${modPrefix}-)`;
     if (btnFontReset) btnFontReset.title = `Reset Text Size (${modPrefix}0)`;

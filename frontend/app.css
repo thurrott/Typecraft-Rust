@@ -1,7 +1,7 @@
 /* Typecraft Windows Shell — Material 3 UI */
 
 :root {
-  /* Light Theme (Typora Classic) — exact colors from res/values/colors.xml */
+  /* Light Theme */
   --ui-surface: #ffffff;
   --ui-surface-variant: #eef2f7;
   --ui-bg: #fafafa;
@@ -24,7 +24,7 @@
 }
 
 body[data-ui-theme="dark"] {
-  /* Nord Dark — exact colors from res/values/colors.xml + editor.css dark */
+  /* Dark Theme */
   --ui-surface: #202024;
   --ui-surface-variant: #282932;
   --ui-bg: #161618;
@@ -47,7 +47,7 @@ body[data-ui-theme="dark"] {
 }
 
 body[data-ui-theme="sepia"] {
-  /* iA Warm Sepia */
+  /* Warm Theme */
   --ui-surface: #f4efe3;
   --ui-surface-variant: #eae3d2;
   --ui-bg: #f7f4eb;
@@ -70,7 +70,7 @@ body[data-ui-theme="sepia"] {
 }
 
 body[data-ui-theme="monochrome"] {
-  /* Monochrome Minimal */
+  /* Monochrome Theme */
   --ui-surface: #ffffff;
   --ui-surface-variant: #f2f2f2;
   --ui-bg: #ffffff;
