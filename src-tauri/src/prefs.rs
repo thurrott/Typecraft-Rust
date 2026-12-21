@@ -58,6 +58,8 @@ pub struct Prefs {
     #[serde(default)]
     pub is_maximized: bool,
     #[serde(default)]
+    pub export_with_theme: bool,
+    #[serde(default)]
     pub recent_documents: Vec<RecentDocument>,
     #[serde(default)]
     pub window_bounds: WindowBounds,
@@ -95,6 +97,7 @@ impl Default for Prefs {
             source_mode: false,
             view_mode: Some("wysiwyg".to_string()),
             is_maximized: false,
+            export_with_theme: false,
             recent_documents: Vec::new(),
             window_bounds: WindowBounds::default(),
         }
@@ -113,6 +116,7 @@ pub struct PartialPrefs {
     pub source_mode: Option<bool>,
     pub view_mode: Option<String>,
     pub is_maximized: Option<bool>,
+    pub export_with_theme: Option<bool>,
     pub recent_documents: Option<Vec<RecentDocument>>,
     pub window_bounds: Option<WindowBounds>,
 }
@@ -151,6 +155,9 @@ impl Prefs {
         }
         if let Some(v) = partial.is_maximized {
             self.is_maximized = v;
+        }
+        if let Some(v) = partial.export_with_theme {
+            self.export_with_theme = v;
         }
         if let Some(v) = partial.recent_documents {
             self.recent_documents = v;

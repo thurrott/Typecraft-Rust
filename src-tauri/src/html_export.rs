@@ -101,7 +101,7 @@ $$
 
 Open the `⋯` menu to customize your workspace:
 
-- **Themes:** Light, Dark, Warm, and Monochrome
+- **Themes:** Light, Dark, Warm, and Monochrome, plus a built-in Theme Editor and Typora-compatible `.css` custom themes (with optional themed HTML/PDF export)
 - **Typography:** Modern Sans, Monospace / Duospace, and Editorial Serif
 - **Text Size:** Scale comfortably with `{mod_key}++`, `{mod_key}+-`, and `{mod_key}+0`
 - **Writing Aids:** Focus Mode (dims inactive paragraphs), Typewriter Mode, Document Outline sidebar, and Find (`{mod_key}+F`)
@@ -129,13 +129,42 @@ Open the `⋯` menu to customize your workspace:
     )
 }
 
-pub fn generate_standalone_html(title: &str, body_html: &str) -> String {
+fn sanitize_style_block(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let lower = css.to_ascii_lowercase();
+    let mut i = 0;
+    while let Some(rel) = lower[i..].find("</style") {
+        let abs = i + rel;
+        out.push_str(&css[i..abs]);
+        out.push_str("<\\/style");
+        i = abs + 7;
+    }
+    out.push_str(&css[i..]);
+    out
+}
+
+pub fn generate_standalone_html(
+    title: &str,
+    body_html: &str,
+    theme_css: Option<&str>,
+) -> String {
     let raw_title = if title.is_empty() { "Document" } else { title };
     let safe_title = raw_title
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;");
+
+    let extra_theme_style = theme_css
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|css| {
+            let safe_css = sanitize_style_block(css);
+            format!(
+                "\n<style id=\"typecraft-export-theme\">\n{safe_css}\n  @media print {{\n    html, body {{\n      -webkit-print-color-adjust: exact;\n      print-color-adjust: exact;\n    }}\n  }}\n</style>"
+            )
+        })
+        .unwrap_or_default();
 
     format!(
         r#"<!DOCTYPE html>
@@ -199,12 +228,13 @@ pub fn generate_standalone_html(title: &str, body_html: &str) -> String {
     border-radius: 4px;
     font-size: 0.9em;
   }}
+  mark {{ background: #fef08a; padding: 0 2px; border-radius: 2px; }}
   li:has(> input[type="checkbox"]) {{ list-style: none; }}
   img {{ max-width: 100%; height: auto; }}
   @media print {{
     body {{ max-width: 100%; margin: 0; padding: 0; }}
   }}
-</style>
+</style>{extra_theme_style}
 </head>
 <body>
 {body_html}
@@ -240,10 +270,24 @@ mod tests {
 
     #[test]
     fn escapes_html_title_and_embeds_body() {
-        let html = generate_standalone_html("A <B> & \"C\"", "<h1>Hello</h1>");
+        let html = generate_standalone_html("A <B> & \"C\"", "<h1>Hello</h1>", None);
         assert!(html.contains("<title>A &lt;B&gt; &amp; &quot;C&quot;</title>"));
         assert!(html.contains("<h1>Hello</h1>"));
         assert!(html.starts_with("<!DOCTYPE html>"));
+        assert!(!html.contains("typecraft-export-theme"));
+    }
+
+    #[test]
+    fn embeds_optional_theme_css_safely() {
+        let html = generate_standalone_html(
+            "Themed",
+            "<p>Hi</p>",
+            Some("body { background: #1e1e24; } </style><script>alert(1)</script>"),
+        );
+        assert!(html.contains("typecraft-export-theme"));
+        assert!(html.contains("body { background: #1e1e24; }"));
+        assert!(!html.contains("</style><script>"));
+        assert!(html.contains("print-color-adjust: exact"));
     }
 
     #[test]

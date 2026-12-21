@@ -1,12 +1,14 @@
 mod html_export;
 mod pdf_export;
 mod prefs;
+mod themes;
 
 use html_export::{generate_standalone_html, sample_document, strip_markdown_ext};
 use prefs::{
     add_recent_document, load_prefs, normalize_path, save_prefs as persist_prefs, PartialPrefs,
     Prefs, RecentDocument,
 };
+use themes::CustomTheme;
 #[cfg(desktop)]
 use prefs::WindowBounds;
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,8 @@ use tauri_plugin_opener::OpenerExt;
 struct PrintDocument {
     title: String,
     body_html: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme_css: Option<String>,
 }
 
 struct AppState {
@@ -86,6 +90,8 @@ struct InitialStateResponse {
     prefs: Prefs,
     initial_file: Option<DocumentPayload>,
     sample_document: DocumentPayload,
+    custom_themes: Vec<CustomTheme>,
+    is_desktop: bool,
 }
 
 #[derive(Serialize)]
@@ -150,6 +156,74 @@ struct SaveFileResponse {
 struct ExportRequest {
     title: Option<String>,
     body_html: String,
+    #[serde(default)]
+    theme_css: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveCustomThemeRequest {
+    slug: Option<String>,
+    name: String,
+    base: String,
+    css: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveCustomThemeResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<CustomTheme>,
+    themes: Vec<CustomTheme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteCustomThemeResponse {
+    deleted: bool,
+    themes: Vec<CustomTheme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportThemeResponse {
+    canceled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    theme: Option<CustomTheme>,
+    themes: Vec<CustomTheme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportThemeRequest {
+    name: Option<String>,
+    css: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportThemeResponse {
+    canceled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenThemesFolderResponse {
+    opened: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -413,10 +487,17 @@ fn resolve_image_candidate_path(doc_path: Option<&str>, src: &str) -> Option<Pat
     Some(normalize_path(&joined))
 }
 
-fn theme_background_color(theme: &str) -> Color {
+fn theme_background_color(app: &AppHandle, theme: &str) -> Color {
     match theme {
         "dark" => Color(0x1e, 0x1e, 0x24, 0xff),
         "sepia" => Color(0xf7, 0xf4, 0xeb, 0xff),
+        t if t.starts_with(themes::CUSTOM_THEME_PREFIX) => {
+            if themes::resolve_theme_base(app, t) == "dark" {
+                Color(0x1e, 0x1e, 0x24, 0xff)
+            } else {
+                Color(0xff, 0xff, 0xff, 0xff)
+            }
+        }
         _ => Color(0xff, 0xff, 0xff, 0xff),
     }
 }
@@ -631,6 +712,8 @@ fn get_initial_state(app: AppHandle, state: State<'_, AppState>) -> InitialState
         }
     }
 
+    let custom_themes = themes::list_themes(&app);
+
     InitialStateResponse {
         prefs,
         initial_file,
@@ -639,6 +722,8 @@ fn get_initial_state(app: AppHandle, state: State<'_, AppState>) -> InitialState
             title: "Welcome.md".to_string(),
             content: sample_document(),
         },
+        custom_themes,
+        is_desktop: cfg!(desktop),
     }
 }
 
@@ -894,7 +979,8 @@ async fn export_html(
 
     let norm = normalize_file_path(chosen);
     let (file_id, _) = file_path_to_id_and_title(&norm);
-    let full_html = generate_standalone_html(&base_name, &payload.body_html);
+    let full_html =
+        generate_standalone_html(&base_name, &payload.body_html, payload.theme_css.as_deref());
     match write_file_bytes(&app, norm, full_html.as_bytes()) {
         Ok(()) => ExportResponse {
             canceled: false,
@@ -947,7 +1033,11 @@ async fn export_pdf(
             };
         };
 
-        let full_html = generate_standalone_html(&base_name, &payload.body_html);
+        let full_html = generate_standalone_html(
+            &base_name,
+            &payload.body_html,
+            payload.theme_css.as_deref(),
+        );
         match pdf_export::export_html_to_pdf(&app, path.clone(), full_html).await {
             Ok(()) => ExportResponse {
                 canceled: false,
@@ -975,6 +1065,7 @@ async fn export_pdf(
             *guard = Some(PrintDocument {
                 title: base_name.clone(),
                 body_html: payload.body_html,
+                theme_css: payload.theme_css,
             });
         }
         match pdf_export::open_print_window(&app, &base_name) {
@@ -999,7 +1090,11 @@ async fn export_pdf(
 
     #[cfg(mobile)]
     {
-        let full_html = generate_standalone_html(&base_name, &payload.body_html);
+        let full_html = generate_standalone_html(
+            &base_name,
+            &payload.body_html,
+            payload.theme_css.as_deref(),
+        );
         ExportResponse {
             canceled: false,
             file_path: None,
@@ -1086,6 +1181,208 @@ fn confirm_close(
     let _ = window.close();
 }
 
+#[tauri::command]
+fn list_custom_themes(app: AppHandle) -> Vec<CustomTheme> {
+    themes::list_themes(&app)
+}
+
+#[tauri::command]
+fn save_custom_theme(
+    app: AppHandle,
+    payload: SaveCustomThemeRequest,
+) -> SaveCustomThemeResponse {
+    match themes::save_theme(
+        &app,
+        payload.slug.as_deref(),
+        &payload.name,
+        &payload.base,
+        &payload.css,
+    ) {
+        Ok(theme) => SaveCustomThemeResponse {
+            theme: Some(theme),
+            themes: themes::list_themes(&app),
+            error: None,
+        },
+        Err(err) => SaveCustomThemeResponse {
+            theme: None,
+            themes: themes::list_themes(&app),
+            error: Some(err),
+        },
+    }
+}
+
+#[tauri::command]
+fn delete_custom_theme(app: AppHandle, id: String) -> DeleteCustomThemeResponse {
+    match themes::delete_theme(&app, &id) {
+        Ok(deleted) => DeleteCustomThemeResponse {
+            deleted,
+            themes: themes::list_themes(&app),
+            error: None,
+        },
+        Err(err) => DeleteCustomThemeResponse {
+            deleted: false,
+            themes: themes::list_themes(&app),
+            error: Some(err),
+        },
+    }
+}
+
+#[tauri::command]
+async fn import_theme_dialog(
+    app: AppHandle,
+    #[allow(unused_variables)] window: WebviewWindow,
+) -> ImportThemeResponse {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    #[allow(unused_mut)]
+    let mut builder = app
+        .dialog()
+        .file()
+        .set_title("Import CSS Theme")
+        .add_filter("CSS Stylesheet", &["css"])
+        .add_filter("All Files", &["*"]);
+
+    #[cfg(desktop)]
+    {
+        builder = builder.set_parent(&window);
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        builder = builder.set_file_access_mode(FileAccessMode::Scoped);
+    }
+
+    builder.pick_file(move |file| {
+        let _ = tx.send(file);
+    });
+
+    let Some(picked) = rx.await.ok().flatten() else {
+        return ImportThemeResponse {
+            canceled: true,
+            theme: None,
+            themes: themes::list_themes(&app),
+            error: None,
+        };
+    };
+
+    let norm = normalize_file_path(picked);
+    let (_, filename) = file_path_to_id_and_title(&norm);
+    match read_file_text(&app, norm) {
+        Ok(css) => match themes::import_theme_css(&app, &filename, &css) {
+            Ok(theme) => ImportThemeResponse {
+                canceled: false,
+                theme: Some(theme),
+                themes: themes::list_themes(&app),
+                error: None,
+            },
+            Err(err) => ImportThemeResponse {
+                canceled: false,
+                theme: None,
+                themes: themes::list_themes(&app),
+                error: Some(err),
+            },
+        },
+        Err(err) => ImportThemeResponse {
+            canceled: false,
+            theme: None,
+            themes: themes::list_themes(&app),
+            error: Some(format!("Failed to read theme file: {err}")),
+        },
+    }
+}
+
+#[tauri::command]
+async fn export_theme_dialog(
+    app: AppHandle,
+    #[allow(unused_variables)] window: WebviewWindow,
+    payload: ExportThemeRequest,
+) -> ExportThemeResponse {
+    let slug = themes::sanitize_slug(payload.name.as_deref().unwrap_or("custom-theme"));
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    #[allow(unused_mut)]
+    let mut builder = app
+        .dialog()
+        .file()
+        .set_title("Export Theme CSS")
+        .set_file_name(format!("{slug}.css"))
+        .add_filter("CSS Stylesheet", &["css"]);
+
+    #[cfg(desktop)]
+    {
+        builder = builder.set_parent(&window);
+    }
+
+    builder.save_file(move |file| {
+        let _ = tx.send(file);
+    });
+
+    let Some(chosen) = rx.await.ok().flatten() else {
+        return ExportThemeResponse {
+            canceled: true,
+            file_path: None,
+            error: None,
+        };
+    };
+
+    let norm = normalize_file_path(chosen);
+    let (file_id, _) = file_path_to_id_and_title(&norm);
+    match write_file_bytes(&app, norm, payload.css.as_bytes()) {
+        Ok(()) => ExportThemeResponse {
+            canceled: false,
+            file_path: Some(file_id),
+            error: None,
+        },
+        Err(err) => ExportThemeResponse {
+            canceled: false,
+            file_path: None,
+            error: Some(format!("Failed to export theme: {err}")),
+        },
+    }
+}
+
+#[tauri::command]
+fn open_themes_folder(app: AppHandle) -> OpenThemesFolderResponse {
+    let Some(dir) = themes::get_themes_dir(&app) else {
+        return OpenThemesFolderResponse {
+            opened: false,
+            path: None,
+            error: Some("Could not resolve themes directory".to_string()),
+        };
+    };
+    if let Err(err) = std::fs::create_dir_all(&dir) {
+        return OpenThemesFolderResponse {
+            opened: false,
+            path: Some(dir.to_string_lossy().to_string()),
+            error: Some(format!("Failed to create themes directory: {err}")),
+        };
+    }
+    let path_str = dir.to_string_lossy().to_string();
+
+    #[cfg(desktop)]
+    {
+        match app.opener().open_path(&path_str, None::<&str>) {
+            Ok(()) => OpenThemesFolderResponse {
+                opened: true,
+                path: Some(path_str),
+                error: None,
+            },
+            Err(err) => OpenThemesFolderResponse {
+                opened: false,
+                path: Some(path_str),
+                error: Some(format!("Could not open themes folder: {err}")),
+            },
+        }
+    }
+
+    #[cfg(mobile)]
+    {
+        OpenThemesFolderResponse {
+            opened: false,
+            path: Some(path_str),
+            error: Some("Use Import or Export .css to manage theme files on mobile".to_string()),
+        }
+    }
+}
+
 // --- Application Bootstrap ---
 
 fn is_internal_app_url(url: &tauri::Url) -> bool {
@@ -1140,7 +1437,7 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let prefs = load_prefs(&handle);
-            let bg_color = theme_background_color(&prefs.theme);
+            let bg_color = theme_background_color(&handle, &prefs.theme);
 
             let nav_handle = handle.clone();
             #[allow(unused_mut)]
@@ -1276,6 +1573,12 @@ pub fn run() {
             set_dirty,
             set_window_title,
             confirm_close,
+            list_custom_themes,
+            save_custom_theme,
+            delete_custom_theme,
+            import_theme_dialog,
+            export_theme_dialog,
+            open_themes_folder,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Typecraft");

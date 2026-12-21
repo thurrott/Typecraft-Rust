@@ -98,6 +98,14 @@
                   <span>Monochrome</span>
                   <span class="radio-dot"></span>
                 </button>
+                <div id="customThemeMenuSection" class="hidden">
+                  <div class="menu-divider"></div>
+                  <div id="customThemeMenuList" class="custom-theme-menu-list"></div>
+                </div>
+                <div class="menu-divider"></div>
+                <button class="menu-item" id="menuCustomizeThemes" role="menuitem">
+                  <span>Customize Themes...</span>
+                </button>
               </div>
             </div>
 
@@ -142,6 +150,10 @@
             </button>
             <button class="menu-item" id="menuExportPdf" role="menuitem">
               <span>Export to PDF</span>
+            </button>
+            <button class="menu-item checkable" id="menuExportWithTheme" role="menuitemcheckbox" aria-checked="false">
+              <span>Use Theme on Export</span>
+              <span class="menu-checkbox" aria-hidden="true"></span>
             </button>
 
             <div class="menu-divider"></div>
@@ -330,10 +342,159 @@
     </div>
   </div>
 
+  <!-- Slide-out Right Theme Editor Drawer -->
+  <aside id="themeEditorDrawer" class="theme-drawer closed" aria-label="Theme Editor" aria-hidden="true">
+    <div class="theme-drawer-topbar">
+      <div class="theme-drawer-heading">
+        <span class="theme-drawer-title">Theme Editor</span>
+        <span id="themeEditorBadge" class="theme-badge hidden">Built-in</span>
+      </div>
+      <div class="theme-drawer-top-actions">
+        <button type="button" id="btnThemePeek" class="theme-chip-btn theme-peek-btn" title="Peek at document">Preview</button>
+        <button type="button" id="btnCloseThemeEditor" class="theme-icon-close" title="Close Theme Editor (Esc)" aria-label="Close Theme Editor">
+          <svg viewBox="0 0 24 24"><path d="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="theme-drawer-controls">
+      <div class="theme-select-row">
+        <select id="themeEditorSelect" class="theme-select" aria-label="Select theme to edit">
+          <optgroup label="Built-in Themes" id="themeEditorBuiltInGroup">
+            <option value="default">Light</option>
+            <option value="dark">Dark</option>
+            <option value="sepia">Warm</option>
+            <option value="monochrome">Monochrome</option>
+          </optgroup>
+          <optgroup label="Custom Themes" id="themeEditorCustomGroup"></optgroup>
+        </select>
+      </div>
+
+      <div class="theme-action-bar">
+        <button type="button" id="btnThemeNew" class="theme-chip-btn" title="Create a blank custom theme">New</button>
+        <button type="button" id="btnThemeDuplicate" class="theme-chip-btn" title="Duplicate selected theme">Duplicate</button>
+        <button type="button" id="btnThemeImport" class="theme-chip-btn" title="Import a .css or Typora theme file">Import .css</button>
+        <button type="button" id="btnThemeExport" class="theme-chip-btn" title="Export theme as a .css file">Export .css</button>
+        <button type="button" id="btnThemeOpenFolder" class="theme-chip-btn" title="Open themes folder on disk">Folder</button>
+        <button type="button" id="btnThemeDelete" class="theme-chip-btn danger" title="Delete custom theme">Delete</button>
+      </div>
+
+      <div class="theme-meta-row">
+        <input id="themeNameInput" class="theme-text-input" type="text" placeholder="Theme name" autocomplete="off" spellcheck="false" aria-label="Theme Name">
+        <div class="theme-segmented" role="group" aria-label="Base Appearance">
+          <button type="button" id="btnThemeBaseLight" class="theme-seg-btn active" data-base="light">Light</button>
+          <button type="button" id="btnThemeBaseDark" class="theme-seg-btn" data-base="dark">Dark</button>
+        </div>
+      </div>
+
+      <div class="theme-tabs" role="tablist">
+        <button type="button" class="theme-tab active" data-theme-tab="colors" role="tab" aria-selected="true">Colors</button>
+        <button type="button" class="theme-tab" data-theme-tab="typography" role="tab" aria-selected="false">Typography</button>
+        <button type="button" class="theme-tab" data-theme-tab="css" role="tab" aria-selected="false">CSS</button>
+      </div>
+    </div>
+
+    <div class="theme-drawer-body">
+      <!-- Colors Tab -->
+      <section id="themeTabColors" class="theme-tab-panel" role="tabpanel">
+        <div class="theme-section-hint">Document canvas colors update live. App toolbar and menus automatically stay clean Light or Dark.</div>
+        <div id="themeCoreColorList" class="theme-color-list"></div>
+        <details class="theme-details">
+          <summary>Source Mode Syntax Colors</summary>
+          <div id="themeSyntaxColorList" class="theme-color-list"></div>
+        </details>
+      </section>
+
+      <!-- Typography Tab -->
+      <section id="themeTabTypography" class="theme-tab-panel hidden" role="tabpanel">
+        <div class="theme-field-group">
+          <label class="theme-field-label" for="themeBodyFontSelect">Body Font</label>
+          <select id="themeBodyFontSelect" class="theme-select"></select>
+          <input id="themeBodyFontCustom" class="theme-text-input hidden" type="text" placeholder='e.g. "Newsreader", Georgia, serif' autocomplete="off" spellcheck="false">
+        </div>
+
+        <div class="theme-field-group">
+          <label class="theme-field-label" for="themeHeadingFontSelect">Heading Font</label>
+          <select id="themeHeadingFontSelect" class="theme-select"></select>
+          <input id="themeHeadingFontCustom" class="theme-text-input hidden" type="text" placeholder='e.g. "Playfair Display", serif' autocomplete="off" spellcheck="false">
+        </div>
+
+        <div class="theme-field-group">
+          <label class="theme-field-label" for="themeCodeFontSelect">Code Font</label>
+          <select id="themeCodeFontSelect" class="theme-select"></select>
+          <input id="themeCodeFontCustom" class="theme-text-input hidden" type="text" placeholder='e.g. "JetBrains Mono", monospace' autocomplete="off" spellcheck="false">
+        </div>
+
+        <div class="theme-field-group">
+          <div class="theme-slider-header">
+            <label class="theme-field-label" for="themeMaxWidthRange">Max Page Width</label>
+            <span id="themeMaxWidthValue" class="theme-slider-value">820px</span>
+          </div>
+          <input id="themeMaxWidthRange" class="theme-range" type="range" min="580" max="1200" step="10" value="820">
+          <label class="theme-inline-check">
+            <input id="chkThemeFullWidth" type="checkbox">
+            <span>Full width (no max width)</span>
+          </label>
+        </div>
+
+        <div class="theme-field-group">
+          <div class="theme-slider-header">
+            <label class="theme-field-label" for="themeLineHeightRange">Line Height</label>
+            <span id="themeLineHeightValue" class="theme-slider-value">1.70</span>
+          </div>
+          <input id="themeLineHeightRange" class="theme-range" type="range" min="1.3" max="2.2" step="0.05" value="1.7">
+        </div>
+
+        <div class="theme-field-group">
+          <div class="theme-slider-header">
+            <label class="theme-field-label" for="themeFontSizeRange">Theme Base Font Size</label>
+            <span id="themeFontSizeValue" class="theme-slider-value">App default</span>
+          </div>
+          <label class="theme-inline-check">
+            <input id="chkThemeUseAppFontSize" type="checkbox" checked>
+            <span>Inherit app text size</span>
+          </label>
+          <input id="themeFontSizeRange" class="theme-range" type="range" min="12" max="28" step="1" value="17" disabled>
+        </div>
+      </section>
+
+      <!-- CSS Tab -->
+      <section id="themeTabCss" class="theme-tab-panel hidden" role="tabpanel">
+        <div class="theme-section-hint">
+          Paste or edit custom CSS (including single-file Typora themes using <code>#write</code>, <code>.md-fences</code>, or Typora <code>:root</code> variables).
+        </div>
+        <textarea id="themeCustomCssInput" class="theme-css-textarea" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="/* Add custom CSS rules here, e.g.:&#10;h1 { border-bottom: 2px solid var(--accent-color); }&#10;blockquote { font-style: italic; }&#10;*/"></textarea>
+        <details class="theme-details">
+          <summary>CSS Reference &amp; Typora Compatibility</summary>
+          <div class="theme-css-ref">
+            <p><strong>Variables:</strong> <code>--bg-color</code>, <code>--text-color</code>, <code>--text-muted</code>, <code>--accent-color</code>, <code>--border-color</code>, <code>--code-bg</code>, <code>--quote-bg</code>, <code>--quote-bar</code>, <code>--mark-bg</code>, <code>--selection-bg</code>, <code>--font-family</code>, <code>--heading-font-family</code>, <code>--code-font-family</code>, <code>--editor-max-width</code>, <code>--line-height</code></p>
+            <p><strong>Selectors:</strong> <code>#editor</code> (or Typora <code>#write</code>), <code>h1</code>–<code>h6</code>, <code>p</code>, <code>a</code>, <code>blockquote</code>, <code>pre</code> (or <code>.md-fences</code>), <code>code</code>, <code>table</code>, <code>th</code>, <code>td</code>, <code>mark</code>, <code>hr</code>, <code>li.task-item</code></p>
+            <p><strong>Source Syntax:</strong> <code>--syn-heading</code>, <code>--syn-bold</code>, <code>--syn-code</code>, <code>--syn-fence</code>, <code>--syn-link-text</code>, <code>--syn-math</code>, <code>--syn-punct</code></p>
+          </div>
+        </details>
+      </section>
+    </div>
+
+    <div class="theme-drawer-footer">
+      <label class="theme-export-toggle">
+        <input type="checkbox" id="chkThemeExportWithTheme">
+        <span>Use active theme on HTML/PDF export</span>
+      </label>
+      <div class="theme-footer-row">
+        <span id="themeEditorStatus" class="theme-editor-status">Saved</span>
+        <div class="theme-footer-actions">
+          <button type="button" id="btnThemeRevert" class="dialog-text-btn theme-footer-btn">Revert</button>
+          <button type="button" id="btnThemeSave" class="dialog-primary-btn theme-footer-btn">Save</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
   <!-- Toast Notification (Android Toast equivalent) -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="tauri-bridge.js"></script>
+  <script src="theme-engine.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

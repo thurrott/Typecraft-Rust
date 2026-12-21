@@ -3453,6 +3453,26 @@
     // Appearance / Themes
     setTheme: function (themeName) {
       document.body.setAttribute('data-theme', themeName);
+      if (!String(themeName || '').startsWith('custom-')) {
+        const existing = document.getElementById('typecraft-custom-theme');
+        if (existing) existing.remove();
+      }
+    },
+
+    setCustomThemeCss: function (cssText, base) {
+      const effectiveBase = base === 'dark' ? 'custom-dark' : 'custom-light';
+      document.body.setAttribute('data-theme', effectiveBase);
+      let styleEl = document.getElementById('typecraft-custom-theme');
+      if (!cssText) {
+        if (styleEl) styleEl.remove();
+        return;
+      }
+      if (!styleEl) {
+        styleEl = document.createElement('style');
+        styleEl.id = 'typecraft-custom-theme';
+        document.head.appendChild(styleEl);
+      }
+      styleEl.textContent = cssText;
     },
 
     setFont: function (fontName) {

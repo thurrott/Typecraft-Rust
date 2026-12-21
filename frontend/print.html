@@ -129,6 +129,12 @@
         const doc = await tauri.core.invoke('get_print_document');
         if (doc) {
           document.title = doc.title || 'Document';
+          if (doc.themeCss) {
+            const themeStyle = document.createElement('style');
+            themeStyle.id = 'typecraft-export-theme';
+            themeStyle.textContent = doc.themeCss + '\n@media print { html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }';
+            document.head.appendChild(themeStyle);
+          }
           document.getElementById('printContent').innerHTML = doc.bodyHtml || '';
         }
       }

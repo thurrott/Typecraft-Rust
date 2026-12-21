@@ -2,6 +2,7 @@
   'use strict';
 
   const api = window.typecraftAPI;
+  const ThemeEngine = window.TypecraftThemeEngine;
 
   // DOM References
   const editorFrame = document.getElementById('editorFrame');
@@ -39,7 +40,49 @@
   const menuSaveAs = document.getElementById('menuSaveAs');
   const menuExportHtml = document.getElementById('menuExportHtml');
   const menuExportPdf = document.getElementById('menuExportPdf');
+  const menuExportWithTheme = document.getElementById('menuExportWithTheme');
   const menuAbout = document.getElementById('menuAbout');
+  const customThemeMenuSection = document.getElementById('customThemeMenuSection');
+  const customThemeMenuList = document.getElementById('customThemeMenuList');
+  const menuCustomizeThemes = document.getElementById('menuCustomizeThemes');
+
+  // Theme Editor Drawer References
+  const themeEditorDrawer = document.getElementById('themeEditorDrawer');
+  const themeEditorBadge = document.getElementById('themeEditorBadge');
+  const btnThemePeek = document.getElementById('btnThemePeek');
+  const btnCloseThemeEditor = document.getElementById('btnCloseThemeEditor');
+  const themeEditorSelect = document.getElementById('themeEditorSelect');
+  const themeEditorCustomGroup = document.getElementById('themeEditorCustomGroup');
+  const btnThemeNew = document.getElementById('btnThemeNew');
+  const btnThemeDuplicate = document.getElementById('btnThemeDuplicate');
+  const btnThemeImport = document.getElementById('btnThemeImport');
+  const btnThemeExport = document.getElementById('btnThemeExport');
+  const btnThemeOpenFolder = document.getElementById('btnThemeOpenFolder');
+  const btnThemeDelete = document.getElementById('btnThemeDelete');
+  const themeNameInput = document.getElementById('themeNameInput');
+  const btnThemeBaseLight = document.getElementById('btnThemeBaseLight');
+  const btnThemeBaseDark = document.getElementById('btnThemeBaseDark');
+  const themeCoreColorList = document.getElementById('themeCoreColorList');
+  const themeSyntaxColorList = document.getElementById('themeSyntaxColorList');
+  const themeBodyFontSelect = document.getElementById('themeBodyFontSelect');
+  const themeBodyFontCustom = document.getElementById('themeBodyFontCustom');
+  const themeHeadingFontSelect = document.getElementById('themeHeadingFontSelect');
+  const themeHeadingFontCustom = document.getElementById('themeHeadingFontCustom');
+  const themeCodeFontSelect = document.getElementById('themeCodeFontSelect');
+  const themeCodeFontCustom = document.getElementById('themeCodeFontCustom');
+  const themeMaxWidthRange = document.getElementById('themeMaxWidthRange');
+  const themeMaxWidthValue = document.getElementById('themeMaxWidthValue');
+  const chkThemeFullWidth = document.getElementById('chkThemeFullWidth');
+  const themeLineHeightRange = document.getElementById('themeLineHeightRange');
+  const themeLineHeightValue = document.getElementById('themeLineHeightValue');
+  const chkThemeUseAppFontSize = document.getElementById('chkThemeUseAppFontSize');
+  const themeFontSizeRange = document.getElementById('themeFontSizeRange');
+  const themeFontSizeValue = document.getElementById('themeFontSizeValue');
+  const themeCustomCssInput = document.getElementById('themeCustomCssInput');
+  const chkThemeExportWithTheme = document.getElementById('chkThemeExportWithTheme');
+  const themeEditorStatus = document.getElementById('themeEditorStatus');
+  const btnThemeRevert = document.getElementById('btnThemeRevert');
+  const btnThemeSave = document.getElementById('btnThemeSave');
 
   const searchBar = document.getElementById('searchBar');
   const etSearch = document.getElementById('etSearch');
@@ -98,7 +141,29 @@
     showFormattingToolbar: true,
     viewMode: 'wysiwyg',
     sourceMode: false,
+    exportWithTheme: false,
+    customThemes: [],
+    isDesktop: true,
     recentDocuments: []
+  };
+
+  let themeEditor = {
+    isOpen: false,
+    activeTab: 'colors',
+    selectedId: 'default',
+    isNew: false,
+    isBuiltIn: true,
+    isDirty: false,
+    draft: {
+      slug: null,
+      name: 'Light',
+      base: 'light',
+      tokens: {},
+      customCss: '',
+      isStructured: true,
+      visualTouched: false
+    },
+    previewTimer: null
   };
 
   let isEditorReady = false;
@@ -153,23 +218,141 @@
 
   // --- Theme / Font / Modes ---
 
-  function applyTheme(themeName, persist = true) {
-    state.theme = themeName || 'default';
-    document.body.setAttribute('data-ui-theme', state.theme);
-    document.documentElement.style.colorScheme = state.theme === 'dark' ? 'dark' : 'light';
+  function getCustomThemeById(themeId) {
+    if (!themeId || !ThemeEngine || !themeId.startsWith(ThemeEngine.CUSTOM_THEME_PREFIX)) {
+      return null;
+    }
+    return state.customThemes.find((t) => t.id === themeId) || null;
+  }
+
+  function applyShellChromeAndEditor(themeId, customOverride = null) {
     const ed = getEditorApi();
+    if (customOverride) {
+      const isDark = customOverride.base === 'dark';
+      // App chrome stays strictly Light or Dark matching the custom theme's base
+      document.body.setAttribute('data-ui-theme', isDark ? 'dark' : 'default');
+      document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+      if (ed) {
+        const compiled = ThemeEngine
+          ? ThemeEngine.compileThemeCssForEditor(customOverride.css, customOverride.base)
+          : customOverride.css;
+        if (ed.setCustomThemeCss) {
+          ed.setCustomThemeCss(compiled, customOverride.base);
+        } else {
+          ed.setTheme(isDark ? 'dark' : 'default');
+        }
+        if (editorFrame.contentDocument && editorFrame.contentDocument.documentElement) {
+          editorFrame.contentDocument.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+        }
+      }
+      return;
+    }
+
+    const builtInId = (ThemeEngine && ThemeEngine.BUILT_IN_THEMES[themeId]) ? themeId : 'default';
+    const isDark = builtInId === 'dark';
+    document.body.setAttribute('data-ui-theme', builtInId);
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     if (ed) {
-      ed.setTheme(state.theme);
+      ed.setTheme(builtInId);
       if (editorFrame.contentDocument && editorFrame.contentDocument.documentElement) {
-        editorFrame.contentDocument.documentElement.style.colorScheme = state.theme === 'dark' ? 'dark' : 'light';
+        editorFrame.contentDocument.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
       }
     }
+  }
+
+  function applyTheme(themeName, persist = true) {
+    let targetId = themeName || 'default';
+    let customTheme = getCustomThemeById(targetId);
+
+    if (ThemeEngine && targetId.startsWith(ThemeEngine.CUSTOM_THEME_PREFIX) && !customTheme) {
+      targetId = 'default';
+    }
+
+    state.theme = targetId;
+    applyShellChromeAndEditor(targetId, customTheme);
 
     document.querySelectorAll('#submenuTheme .radio-item').forEach((btn) => {
       btn.classList.toggle('selected', btn.dataset.theme === state.theme);
     });
 
     if (persist) api.savePrefs({ theme: state.theme });
+  }
+
+  function applyExportWithTheme(enabled, persist = true) {
+    state.exportWithTheme = !!enabled;
+    if (menuExportWithTheme) {
+      menuExportWithTheme.setAttribute('aria-checked', String(state.exportWithTheme));
+    }
+    if (chkThemeExportWithTheme) {
+      chkThemeExportWithTheme.checked = state.exportWithTheme;
+    }
+    if (persist) api.savePrefs({ exportWithTheme: state.exportWithTheme });
+  }
+
+  function renderCustomThemeMenu() {
+    if (customThemeMenuList && customThemeMenuSection) {
+      customThemeMenuList.innerHTML = '';
+      if (state.customThemes.length === 0) {
+        customThemeMenuSection.classList.add('hidden');
+      } else {
+        customThemeMenuSection.classList.remove('hidden');
+        state.customThemes.forEach((theme) => {
+          const btn = document.createElement('button');
+          btn.className = 'menu-item radio-item';
+          btn.dataset.theme = theme.id;
+          btn.setAttribute('role', 'menuitemradio');
+          btn.classList.toggle('selected', state.theme === theme.id);
+          const nameSpan = document.createElement('span');
+          nameSpan.textContent = theme.name;
+          const dotSpan = document.createElement('span');
+          dotSpan.className = 'radio-dot';
+          btn.appendChild(nameSpan);
+          btn.appendChild(dotSpan);
+          btn.addEventListener('click', () => {
+            applyTheme(theme.id);
+            closeOverflowMenu();
+          });
+          customThemeMenuList.appendChild(btn);
+        });
+      }
+    }
+
+    if (themeEditorCustomGroup) {
+      themeEditorCustomGroup.innerHTML = '';
+      if (state.customThemes.length === 0) {
+        const opt = document.createElement('option');
+        opt.disabled = true;
+        opt.textContent = '(No custom themes yet)';
+        themeEditorCustomGroup.appendChild(opt);
+      } else {
+        state.customThemes.forEach((theme) => {
+          const opt = document.createElement('option');
+          opt.value = theme.id;
+          opt.textContent = theme.name;
+          themeEditorCustomGroup.appendChild(opt);
+        });
+      }
+    }
+
+    document.querySelectorAll('#submenuTheme .radio-item').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.theme === state.theme);
+    });
+  }
+
+  async function refreshCustomThemesFromDisk(silent = true) {
+    if (!api.listCustomThemes) return;
+    try {
+      const themes = await api.listCustomThemes();
+      if (!Array.isArray(themes)) return;
+      state.customThemes = themes;
+      renderCustomThemeMenu();
+      // If active theme is custom, re-apply in case it was edited externally on disk
+      if (!themeEditor.isDirty && ThemeEngine && state.theme.startsWith(ThemeEngine.CUSTOM_THEME_PREFIX)) {
+        applyTheme(state.theme, false);
+      }
+    } catch {
+      if (!silent) showToast('Failed to reload themes');
+    }
   }
 
   function applyFont(fontName, persist = true) {
@@ -1019,9 +1202,28 @@
     showToast('Copied clean HTML to clipboard');
   }
 
+  function getActiveExportThemeCss() {
+    if (!state.exportWithTheme || !ThemeEngine) return null;
+    if (themeEditor.isOpen && themeEditor.isDirty) {
+      return ThemeEngine.buildExportThemeCss({
+        themeId: `${ThemeEngine.CUSTOM_THEME_PREFIX}preview`,
+        customTheme: { base: themeEditor.draft.base, css: buildThemeDraftCss() },
+        font: state.font,
+        fontSize: state.fontSize
+      });
+    }
+    return ThemeEngine.buildExportThemeCss({
+      themeId: state.theme,
+      customTheme: getCustomThemeById(state.theme),
+      font: state.font,
+      fontSize: state.fontSize
+    });
+  }
+
   async function exportHtml() {
     const bodyHtml = await getCleanExportHtml({ embedResolvedImages: false });
-    const res = await api.exportHtml({ title: currentDoc.title, bodyHtml });
+    const themeCss = getActiveExportThemeCss();
+    const res = await api.exportHtml({ title: currentDoc.title, bodyHtml, themeCss });
     if (!res || res.canceled) return;
     if (res.error) {
       showToast(res.error);
@@ -1032,7 +1234,8 @@
 
   async function exportPdf() {
     const bodyHtml = await getCleanExportHtml({ embedResolvedImages: true });
-    const res = await api.exportPdf({ title: currentDoc.title, bodyHtml });
+    const themeCss = getActiveExportThemeCss();
+    const res = await api.exportPdf({ title: currentDoc.title, bodyHtml, themeCss });
     if (!res || res.canceled) return;
     if (res.error) {
       showToast(res.error);
@@ -1049,6 +1252,489 @@
       showToast('Opened print dialog — choose Save as PDF', 3500);
     } else {
       showToast('Exported PDF successfully');
+    }
+  }
+
+  // --- Theme Editor Controller ---
+
+  function populateFontSelect(selectEl, presets, inheritLabel = null) {
+    if (!selectEl) return;
+    selectEl.innerHTML = '';
+    presets.forEach((preset, idx) => {
+      const opt = document.createElement('option');
+      opt.value = preset.value;
+      opt.textContent = idx === 0 && inheritLabel ? inheritLabel : preset.label;
+      selectEl.appendChild(opt);
+    });
+    const customOpt = document.createElement('option');
+    customOpt.value = '__custom__';
+    customOpt.textContent = 'Custom font-family...';
+    selectEl.appendChild(customOpt);
+  }
+
+  function buildColorRow(field) {
+    const row = document.createElement('div');
+    row.className = 'theme-color-row';
+    row.dataset.tokenKey = field.key;
+
+    const label = document.createElement('label');
+    label.className = 'theme-color-label';
+    label.textContent = field.label;
+
+    const inputs = document.createElement('div');
+    inputs.className = 'theme-color-inputs';
+
+    const swatch = document.createElement('input');
+    swatch.type = 'color';
+    swatch.className = 'theme-color-swatch';
+    swatch.dataset.tokenKey = field.key;
+    swatch.setAttribute('aria-label', `${field.label} color picker`);
+
+    const hex = document.createElement('input');
+    hex.type = 'text';
+    hex.className = 'theme-color-hex';
+    hex.dataset.tokenKey = field.key;
+    hex.spellcheck = false;
+    hex.autocomplete = 'off';
+    hex.setAttribute('aria-label', `${field.label} hex value`);
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'theme-reset-btn';
+    resetBtn.title = `Reset ${field.label}`;
+    resetBtn.setAttribute('aria-label', `Reset ${field.label}`);
+    resetBtn.textContent = '↺';
+
+    swatch.addEventListener('input', () => {
+      hex.value = swatch.value.toLowerCase();
+      updateDraftToken(field.key, swatch.value.toLowerCase());
+    });
+
+    hex.addEventListener('input', () => {
+      const val = hex.value.trim();
+      if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val)) {
+        swatch.value = ThemeEngine.normalizeHex(val, swatch.value);
+        updateDraftToken(field.key, val.toLowerCase());
+      }
+    });
+
+    hex.addEventListener('blur', () => {
+      const val = hex.value.trim();
+      if (!val) {
+        delete themeEditor.draft.tokens[field.key];
+        markThemeDraftDirty(true);
+        syncThemeEditorControls();
+        scheduleThemeDraftPreview(true);
+        return;
+      }
+      const norm = ThemeEngine.normalizeHex(val, null);
+      if (norm) {
+        hex.value = norm;
+        swatch.value = norm;
+        updateDraftToken(field.key, norm);
+      } else {
+        syncThemeEditorControls();
+      }
+    });
+
+    resetBtn.addEventListener('click', () => {
+      const defaults = ThemeEngine.getBaseDefaults(themeEditor.draft.base);
+      if (themeEditor.draft.isStructured) {
+        if (defaults[field.key]) {
+          themeEditor.draft.tokens[field.key] = defaults[field.key];
+        } else {
+          delete themeEditor.draft.tokens[field.key];
+        }
+      } else {
+        delete themeEditor.draft.tokens[field.key];
+      }
+      markThemeDraftDirty(true);
+      syncThemeEditorControls();
+      scheduleThemeDraftPreview(true);
+    });
+
+    inputs.appendChild(swatch);
+    inputs.appendChild(hex);
+    inputs.appendChild(resetBtn);
+    row.appendChild(label);
+    row.appendChild(inputs);
+    return row;
+  }
+
+  function initThemeEditorFields() {
+    if (!ThemeEngine) return;
+    if (themeCoreColorList && themeCoreColorList.children.length === 0) {
+      ThemeEngine.CORE_COLOR_FIELDS.forEach((field) => {
+        themeCoreColorList.appendChild(buildColorRow(field));
+      });
+    }
+    if (themeSyntaxColorList && themeSyntaxColorList.children.length === 0) {
+      ThemeEngine.SYNTAX_COLOR_FIELDS.forEach((field) => {
+        themeSyntaxColorList.appendChild(buildColorRow(field));
+      });
+    }
+    populateFontSelect(themeBodyFontSelect, ThemeEngine.FONT_PRESETS, 'Inherit App Font');
+    populateFontSelect(themeHeadingFontSelect, ThemeEngine.FONT_PRESETS, 'Same as Body Font');
+    populateFontSelect(themeCodeFontSelect, ThemeEngine.CODE_FONT_PRESETS, 'System Monospace');
+  }
+
+  function buildThemeDraftCss() {
+    const d = themeEditor.draft;
+    if (!ThemeEngine) return d.customCss || '';
+
+    // For imported unstructured Typora CSS, preserve the original CSS verbatim unless visual tokens were modified
+    if (!d.isStructured) {
+      const raw = String(d.customCss || '').trim();
+      const hasVisualOverrides = d.visualTouched && Object.keys(d.tokens || {}).length > 0;
+      const header = [
+        '/* @typecraft-theme',
+        ` * name: ${String(d.name || 'Custom Theme').replace(/\*\//g, '').trim() || 'Custom Theme'}`,
+        ` * base: ${d.base === 'dark' ? 'dark' : 'light'}`,
+        ' */'
+      ].join('\n');
+      const strippedRaw = raw.replace(/^\s*\/\*[\s\S]*?@typecraft-theme[\s\S]*?\*\/\s*/i, '');
+      if (!hasVisualOverrides) {
+        return `${header}\n\n${strippedRaw}\n`;
+      }
+      const overrideLines = [];
+      for (const key of ThemeEngine.MANAGED_TOKEN_KEYS) {
+        const val = d.tokens[key];
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+          overrideLines.push(`  ${key}: ${String(val).trim()};`);
+        }
+      }
+      const overrideBlock = overrideLines.length > 0
+        ? `\n\n/* Visual Editor Overrides */\n:root {\n${overrideLines.join('\n')}\n}\n`
+        : '\n';
+      return `${header}\n\n${strippedRaw}${overrideBlock}`;
+    }
+
+    return ThemeEngine.serializeThemeCss({
+      name: d.name,
+      base: d.base,
+      tokens: d.tokens,
+      customCss: d.customCss
+    });
+  }
+
+  function markThemeDraftDirty(visualChange = false) {
+    themeEditor.isDirty = true;
+    if (visualChange) {
+      themeEditor.draft.visualTouched = true;
+    }
+    if (themeEditor.isBuiltIn && !themeEditor.isNew) {
+      const builtIn = ThemeEngine && ThemeEngine.BUILT_IN_THEMES[themeEditor.selectedId];
+      if (builtIn && themeEditor.draft.name === builtIn.name) {
+        themeEditor.draft.name = `${builtIn.name} Custom`;
+        if (themeNameInput) themeNameInput.value = themeEditor.draft.name;
+      }
+    }
+    updateThemeEditorChrome();
+  }
+
+  function updateDraftToken(key, value) {
+    if (value === undefined || value === null || String(value).trim() === '') {
+      delete themeEditor.draft.tokens[key];
+    } else {
+      themeEditor.draft.tokens[key] = String(value).trim();
+    }
+    markThemeDraftDirty(true);
+    scheduleThemeDraftPreview(false);
+  }
+
+  function scheduleThemeDraftPreview(immediate = false) {
+    clearTimeout(themeEditor.previewTimer);
+    const applyPreview = () => {
+      if (!themeEditor.isOpen) return;
+      const css = buildThemeDraftCss();
+      applyShellChromeAndEditor(themeEditor.selectedId, {
+        base: themeEditor.draft.base,
+        css
+      });
+    };
+    if (immediate) {
+      applyPreview();
+    } else {
+      themeEditor.previewTimer = setTimeout(applyPreview, 60);
+    }
+  }
+
+  function syncFontControl(selectEl, customInputEl, presets, tokenValue) {
+    if (!selectEl || !customInputEl) return;
+    const val = String(tokenValue || '').trim();
+    const matched = presets.find((p) => p.value === val);
+    if (matched) {
+      selectEl.value = matched.value;
+      customInputEl.classList.add('hidden');
+      customInputEl.value = '';
+    } else {
+      selectEl.value = '__custom__';
+      customInputEl.classList.remove('hidden');
+      customInputEl.value = val;
+    }
+  }
+
+  function syncThemeEditorControls() {
+    if (!ThemeEngine) return;
+    const d = themeEditor.draft;
+    const baseDefaults = ThemeEngine.getBaseDefaults(d.base);
+
+    if (themeNameInput) themeNameInput.value = d.name || '';
+    if (btnThemeBaseLight) btnThemeBaseLight.classList.toggle('active', d.base !== 'dark');
+    if (btnThemeBaseDark) btnThemeBaseDark.classList.toggle('active', d.base === 'dark');
+
+    // Sync color rows
+    document.querySelectorAll('#themeEditorDrawer .theme-color-row').forEach((row) => {
+      const key = row.dataset.tokenKey;
+      const rawVal = d.tokens[key] || baseDefaults[key] || '#000000';
+      const hexVal = ThemeEngine.normalizeHex(rawVal, '#000000');
+      const swatch = row.querySelector('.theme-color-swatch');
+      const hex = row.querySelector('.theme-color-hex');
+      if (swatch) swatch.value = hexVal;
+      if (hex && document.activeElement !== hex) hex.value = hexVal;
+    });
+
+    // Sync font controls
+    syncFontControl(themeBodyFontSelect, themeBodyFontCustom, ThemeEngine.FONT_PRESETS, d.tokens['--font-family'] || '');
+    const headingVal = d.tokens['--heading-font-family'] === 'inherit' ? '' : (d.tokens['--heading-font-family'] || '');
+    syncFontControl(themeHeadingFontSelect, themeHeadingFontCustom, ThemeEngine.FONT_PRESETS, headingVal);
+    syncFontControl(themeCodeFontSelect, themeCodeFontCustom, ThemeEngine.CODE_FONT_PRESETS, d.tokens['--code-font-family'] || '');
+
+    // Max width
+    const widthVal = String(d.tokens['--editor-max-width'] || '820px').trim();
+    const isFull = widthVal === 'none' || widthVal === '100%';
+    if (chkThemeFullWidth) chkThemeFullWidth.checked = isFull;
+    if (themeMaxWidthRange) {
+      const numWidth = parseInt(widthVal, 10);
+      themeMaxWidthRange.value = String(Number.isFinite(numWidth) ? Math.max(580, Math.min(1200, numWidth)) : 820);
+      themeMaxWidthRange.disabled = isFull;
+    }
+    if (themeMaxWidthValue) {
+      themeMaxWidthValue.textContent = isFull ? 'Full' : `${themeMaxWidthRange ? themeMaxWidthRange.value : 820}px`;
+    }
+
+    // Line height
+    const lhNum = parseFloat(d.tokens['--line-height'] || '1.7');
+    const clampedLh = Number.isFinite(lhNum) ? Math.max(1.3, Math.min(2.2, lhNum)) : 1.7;
+    if (themeLineHeightRange) themeLineHeightRange.value = String(clampedLh);
+    if (themeLineHeightValue) themeLineHeightValue.textContent = clampedLh.toFixed(2);
+
+    // Base font size override
+    const fsVal = d.tokens['--font-size'];
+    const useAppSize = !fsVal;
+    if (chkThemeUseAppFontSize) chkThemeUseAppFontSize.checked = useAppSize;
+    if (themeFontSizeRange) {
+      const fsNum = parseInt(fsVal, 10);
+      themeFontSizeRange.value = String(Number.isFinite(fsNum) ? Math.max(12, Math.min(28, fsNum)) : state.fontSize);
+      themeFontSizeRange.disabled = useAppSize;
+    }
+    if (themeFontSizeValue) {
+      themeFontSizeValue.textContent = useAppSize ? 'App default' : `${themeFontSizeRange.value}px`;
+    }
+
+    // Custom CSS textarea
+    if (themeCustomCssInput && document.activeElement !== themeCustomCssInput) {
+      themeCustomCssInput.value = d.customCss || '';
+    }
+
+    updateThemeEditorChrome();
+  }
+
+  function updateThemeEditorChrome() {
+    if (themeEditorBadge) {
+      if (themeEditor.isNew) {
+        themeEditorBadge.textContent = 'New';
+        themeEditorBadge.classList.remove('hidden');
+      } else if (themeEditor.isBuiltIn) {
+        themeEditorBadge.textContent = 'Built-in';
+        themeEditorBadge.classList.remove('hidden');
+      } else {
+        themeEditorBadge.textContent = 'Custom';
+        themeEditorBadge.classList.remove('hidden');
+      }
+    }
+
+    if (btnThemeDelete) {
+      btnThemeDelete.disabled = themeEditor.isBuiltIn || themeEditor.isNew;
+    }
+
+    if (btnThemeOpenFolder) {
+      btnThemeOpenFolder.classList.toggle('hidden', !state.isDesktop);
+    }
+
+    if (btnThemeSave) {
+      btnThemeSave.textContent = (themeEditor.isBuiltIn && !themeEditor.isNew) ? 'Save Copy' : 'Save';
+      btnThemeSave.disabled = !themeEditor.isDirty && !themeEditor.isNew;
+    }
+
+    if (btnThemeRevert) {
+      btnThemeRevert.disabled = !themeEditor.isDirty && !themeEditor.isNew;
+    }
+
+    if (themeEditorStatus) {
+      if (themeEditor.isNew) {
+        themeEditorStatus.textContent = 'Unsaved new theme';
+      } else if (themeEditor.isBuiltIn) {
+        themeEditorStatus.textContent = themeEditor.isDirty
+          ? 'Modified built-in — click Save Copy'
+          : 'Built-in theme (read-only)';
+      } else if (themeEditor.isDirty) {
+        themeEditorStatus.textContent = 'Unsaved changes';
+      } else {
+        themeEditorStatus.textContent = 'Saved';
+      }
+    }
+  }
+
+  function setThemeEditorTab(tabName) {
+    themeEditor.activeTab = tabName;
+    document.querySelectorAll('#themeEditorDrawer .theme-tab').forEach((btn) => {
+      const active = btn.dataset.themeTab === tabName;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    const panels = {
+      colors: document.getElementById('themeTabColors'),
+      typography: document.getElementById('themeTabTypography'),
+      css: document.getElementById('themeTabCss')
+    };
+    Object.entries(panels).forEach(([name, el]) => {
+      if (el) el.classList.toggle('hidden', name !== tabName);
+    });
+  }
+
+  function loadThemeIntoEditor(themeId) {
+    if (!ThemeEngine) return;
+    const custom = getCustomThemeById(themeId);
+    if (custom) {
+      const parsed = ThemeEngine.parseThemeCss(custom.css, custom.name, custom.base);
+      themeEditor.selectedId = custom.id;
+      themeEditor.isNew = false;
+      themeEditor.isBuiltIn = false;
+      themeEditor.isDirty = false;
+      themeEditor.draft = {
+        slug: custom.slug,
+        name: parsed.name || custom.name,
+        base: parsed.base || custom.base,
+        tokens: parsed.isStructured ? { ...ThemeEngine.getBaseDefaults(parsed.base), ...parsed.tokens } : { ...parsed.tokens },
+        customCss: parsed.customCss,
+        isStructured: parsed.isStructured,
+        visualTouched: false
+      };
+      if (themeEditorSelect) themeEditorSelect.value = custom.id;
+      applyTheme(custom.id, true);
+      syncThemeEditorControls();
+      return;
+    }
+
+    const builtInId = ThemeEngine.BUILT_IN_THEMES[themeId] ? themeId : 'default';
+    const builtIn = ThemeEngine.BUILT_IN_THEMES[builtInId];
+    themeEditor.selectedId = builtIn.id;
+    themeEditor.isNew = false;
+    themeEditor.isBuiltIn = true;
+    themeEditor.isDirty = false;
+    themeEditor.draft = {
+      slug: null,
+      name: builtIn.name,
+      base: builtIn.base,
+      tokens: { ...builtIn.tokens },
+      customCss: '',
+      isStructured: true,
+      visualTouched: false
+    };
+    if (themeEditorSelect) themeEditorSelect.value = builtIn.id;
+    applyTheme(builtIn.id, true);
+    syncThemeEditorControls();
+  }
+
+  function startNewCustomTheme(fromCurrentDraft = false) {
+    if (!ThemeEngine) return;
+    const base = fromCurrentDraft ? themeEditor.draft.base : (themeEditor.draft.base || 'light');
+    const sourceName = fromCurrentDraft ? (themeEditor.draft.name || 'Theme') : 'My Custom Theme';
+    const nextName = fromCurrentDraft ? `${sourceName} Copy` : 'My Custom Theme';
+    const tokens = fromCurrentDraft
+      ? { ...themeEditor.draft.tokens }
+      : { ...ThemeEngine.getBaseDefaults(base) };
+    const customCss = fromCurrentDraft ? (themeEditor.draft.customCss || '') : '';
+    const isStructured = fromCurrentDraft ? themeEditor.draft.isStructured : true;
+
+    themeEditor.selectedId = '__new__';
+    themeEditor.isNew = true;
+    themeEditor.isBuiltIn = false;
+    themeEditor.isDirty = true;
+    themeEditor.draft = {
+      slug: null,
+      name: nextName,
+      base,
+      tokens,
+      customCss,
+      isStructured,
+      visualTouched: fromCurrentDraft ? themeEditor.draft.visualTouched : false
+    };
+    syncThemeEditorControls();
+    scheduleThemeDraftPreview(true);
+    if (themeNameInput) {
+      themeNameInput.focus();
+      themeNameInput.select();
+    }
+  }
+
+  async function saveThemeEditorDraft() {
+    if (!api.saveCustomTheme) return;
+    const d = themeEditor.draft;
+    const desiredName = (d.name || '').trim() || 'Custom Theme';
+    d.name = desiredName;
+    const css = buildThemeDraftCss();
+    const existingSlug = (themeEditor.isBuiltIn || themeEditor.isNew) ? null : d.slug;
+
+    const res = await api.saveCustomTheme({
+      slug: existingSlug,
+      name: desiredName,
+      base: d.base,
+      css
+    });
+
+    if (!res || res.error || !res.theme) {
+      showToast((res && res.error) || 'Failed to save theme');
+      return;
+    }
+
+    state.customThemes = Array.isArray(res.themes) ? res.themes : state.customThemes;
+    renderCustomThemeMenu();
+    loadThemeIntoEditor(res.theme.id);
+    showToast(`Saved theme "${res.theme.name}"`);
+  }
+
+  async function openThemeEditor(initialThemeId = null) {
+    closeOverflowMenu();
+    closeDrawer();
+    initThemeEditorFields();
+    await refreshCustomThemesFromDisk(true);
+    themeEditor.isOpen = true;
+    if (themeEditorDrawer) {
+      themeEditorDrawer.classList.remove('closed');
+      themeEditorDrawer.classList.remove('peeking');
+      themeEditorDrawer.setAttribute('aria-hidden', 'false');
+    }
+    document.body.classList.add('theme-editor-open');
+    loadThemeIntoEditor(initialThemeId || state.theme);
+  }
+
+  function closeThemeEditor() {
+    if (!themeEditor.isOpen) return;
+    const wasDirty = themeEditor.isDirty || themeEditor.isNew;
+    themeEditor.isOpen = false;
+    themeEditor.isDirty = false;
+    themeEditor.isNew = false;
+    clearTimeout(themeEditor.previewTimer);
+    if (themeEditorDrawer) {
+      themeEditorDrawer.classList.add('closed');
+      themeEditorDrawer.classList.remove('peeking');
+      themeEditorDrawer.setAttribute('aria-hidden', 'true');
+    }
+    document.body.classList.remove('theme-editor-open');
+    if (wasDirty) {
+      applyTheme(state.theme, false);
     }
   }
 
@@ -1454,11 +2140,259 @@
     closeOverflowMenu();
   });
 
-  document.querySelectorAll('#submenuTheme .radio-item').forEach((btn) => {
+  document.querySelectorAll('#submenuTheme > .radio-item').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyTheme(btn.dataset.theme);
       closeOverflowMenu();
     });
+  });
+
+  if (menuCustomizeThemes) {
+    menuCustomizeThemes.addEventListener('click', () => {
+      openThemeEditor(state.theme);
+    });
+  }
+
+  if (menuExportWithTheme) {
+    menuExportWithTheme.addEventListener('click', () => {
+      applyExportWithTheme(!state.exportWithTheme);
+      closeOverflowMenu();
+      showToast(
+        state.exportWithTheme
+          ? 'Exports will use the active theme'
+          : 'Exports will use the default print style'
+      );
+    });
+  }
+
+  // --- Theme Editor Drawer Listeners ---
+
+  if (btnCloseThemeEditor) {
+    btnCloseThemeEditor.addEventListener('click', closeThemeEditor);
+  }
+
+  if (btnThemePeek && themeEditorDrawer) {
+    const startPeek = () => themeEditorDrawer.classList.add('peeking');
+    const endPeek = () => themeEditorDrawer.classList.remove('peeking');
+    btnThemePeek.addEventListener('pointerdown', startPeek);
+    window.addEventListener('pointerup', endPeek);
+    window.addEventListener('pointercancel', endPeek);
+  }
+
+  if (themeEditorSelect) {
+    themeEditorSelect.addEventListener('change', () => {
+      loadThemeIntoEditor(themeEditorSelect.value);
+    });
+  }
+
+  document.querySelectorAll('#themeEditorDrawer .theme-tab').forEach((tabBtn) => {
+    tabBtn.addEventListener('click', () => {
+      setThemeEditorTab(tabBtn.dataset.themeTab);
+    });
+  });
+
+  if (btnThemeNew) {
+    btnThemeNew.addEventListener('click', () => startNewCustomTheme(false));
+  }
+
+  if (btnThemeDuplicate) {
+    btnThemeDuplicate.addEventListener('click', () => startNewCustomTheme(true));
+  }
+
+  if (btnThemeImport) {
+    btnThemeImport.addEventListener('click', async () => {
+      if (!api.importThemeDialog) return;
+      const res = await api.importThemeDialog();
+      if (!res || res.canceled) return;
+      if (res.error || !res.theme) {
+        showToast((res && res.error) || 'Failed to import CSS theme');
+        return;
+      }
+      state.customThemes = Array.isArray(res.themes) ? res.themes : state.customThemes;
+      renderCustomThemeMenu();
+      loadThemeIntoEditor(res.theme.id);
+      showToast(`Imported theme "${res.theme.name}"`);
+    });
+  }
+
+  if (btnThemeExport) {
+    btnThemeExport.addEventListener('click', async () => {
+      if (!api.exportThemeDialog) return;
+      const css = buildThemeDraftCss();
+      const res = await api.exportThemeDialog({
+        name: themeEditor.draft.name || 'custom-theme',
+        css
+      });
+      if (!res || res.canceled) return;
+      if (res.error) {
+        showToast(res.error);
+      } else {
+        showToast('Exported theme CSS');
+      }
+    });
+  }
+
+  if (btnThemeOpenFolder) {
+    btnThemeOpenFolder.addEventListener('click', async () => {
+      if (!api.openThemesFolder) return;
+      const res = await api.openThemesFolder();
+      if (res && res.opened) {
+        showToast('Opened themes folder — drop .css files here', 3200);
+      } else if (res && res.error) {
+        showToast(res.error, 3200);
+      }
+    });
+  }
+
+  if (btnThemeDelete) {
+    btnThemeDelete.addEventListener('click', async () => {
+      if (themeEditor.isBuiltIn || themeEditor.isNew || !api.deleteCustomTheme) return;
+      const targetId = themeEditor.selectedId;
+      const targetName = themeEditor.draft.name || 'theme';
+      const res = await api.deleteCustomTheme(targetId);
+      if (!res || res.error) {
+        showToast((res && res.error) || 'Failed to delete theme');
+        return;
+      }
+      state.customThemes = Array.isArray(res.themes) ? res.themes : [];
+      renderCustomThemeMenu();
+      const nextId = state.customThemes.length > 0 ? state.customThemes[0].id : 'default';
+      loadThemeIntoEditor(nextId);
+      showToast(`Deleted theme "${targetName}"`);
+    });
+  }
+
+  if (themeNameInput) {
+    themeNameInput.addEventListener('input', () => {
+      themeEditor.draft.name = themeNameInput.value;
+      markThemeDraftDirty(false);
+    });
+  }
+
+  [btnThemeBaseLight, btnThemeBaseDark].filter(Boolean).forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const nextBase = btn.dataset.base === 'dark' ? 'dark' : 'light';
+      if (themeEditor.draft.base === nextBase) return;
+      themeEditor.draft.base = nextBase;
+      markThemeDraftDirty(false);
+      syncThemeEditorControls();
+      scheduleThemeDraftPreview(true);
+    });
+  });
+
+  function bindFontControls(selectEl, customEl, tokenKey, clearWhenEmpty = true) {
+    if (!selectEl || !customEl) return;
+    selectEl.addEventListener('change', () => {
+      if (selectEl.value === '__custom__') {
+        customEl.classList.remove('hidden');
+        customEl.focus();
+        return;
+      }
+      customEl.classList.add('hidden');
+      updateDraftToken(tokenKey, selectEl.value || (clearWhenEmpty ? '' : 'inherit'));
+    });
+    customEl.addEventListener('input', () => {
+      updateDraftToken(tokenKey, customEl.value.trim());
+    });
+  }
+
+  bindFontControls(themeBodyFontSelect, themeBodyFontCustom, '--font-family');
+  bindFontControls(themeHeadingFontSelect, themeHeadingFontCustom, '--heading-font-family');
+  bindFontControls(themeCodeFontSelect, themeCodeFontCustom, '--code-font-family');
+
+  if (themeMaxWidthRange) {
+    themeMaxWidthRange.addEventListener('input', () => {
+      const val = `${themeMaxWidthRange.value}px`;
+      if (themeMaxWidthValue) themeMaxWidthValue.textContent = val;
+      updateDraftToken('--editor-max-width', val);
+    });
+  }
+
+  if (chkThemeFullWidth) {
+    chkThemeFullWidth.addEventListener('change', () => {
+      const full = chkThemeFullWidth.checked;
+      if (themeMaxWidthRange) themeMaxWidthRange.disabled = full;
+      const val = full ? 'none' : `${themeMaxWidthRange ? themeMaxWidthRange.value : 820}px`;
+      if (themeMaxWidthValue) themeMaxWidthValue.textContent = full ? 'Full' : val;
+      updateDraftToken('--editor-max-width', val);
+    });
+  }
+
+  if (themeLineHeightRange) {
+    themeLineHeightRange.addEventListener('input', () => {
+      const val = Number(themeLineHeightRange.value).toFixed(2);
+      if (themeLineHeightValue) themeLineHeightValue.textContent = val;
+      updateDraftToken('--line-height', val);
+    });
+  }
+
+  if (chkThemeUseAppFontSize) {
+    chkThemeUseAppFontSize.addEventListener('change', () => {
+      const useApp = chkThemeUseAppFontSize.checked;
+      if (themeFontSizeRange) themeFontSizeRange.disabled = useApp;
+      if (useApp) {
+        if (themeFontSizeValue) themeFontSizeValue.textContent = 'App default';
+        updateDraftToken('--font-size', '');
+      } else {
+        const val = `${themeFontSizeRange ? themeFontSizeRange.value : state.fontSize}px`;
+        if (themeFontSizeValue) themeFontSizeValue.textContent = val;
+        updateDraftToken('--font-size', val);
+      }
+    });
+  }
+
+  if (themeFontSizeRange) {
+    themeFontSizeRange.addEventListener('input', () => {
+      const val = `${themeFontSizeRange.value}px`;
+      if (themeFontSizeValue) themeFontSizeValue.textContent = val;
+      updateDraftToken('--font-size', val);
+    });
+  }
+
+  if (themeCustomCssInput) {
+    themeCustomCssInput.addEventListener('input', () => {
+      themeEditor.draft.customCss = themeCustomCssInput.value;
+      markThemeDraftDirty(false);
+      scheduleThemeDraftPreview(false);
+    });
+    themeCustomCssInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = themeCustomCssInput.selectionStart;
+        const end = themeCustomCssInput.selectionEnd;
+        const val = themeCustomCssInput.value;
+        themeCustomCssInput.value = val.slice(0, start) + '  ' + val.slice(end);
+        themeCustomCssInput.selectionStart = themeCustomCssInput.selectionEnd = start + 2;
+        themeEditor.draft.customCss = themeCustomCssInput.value;
+        markThemeDraftDirty(false);
+        scheduleThemeDraftPreview(false);
+      }
+    });
+  }
+
+  if (chkThemeExportWithTheme) {
+    chkThemeExportWithTheme.addEventListener('change', () => {
+      applyExportWithTheme(chkThemeExportWithTheme.checked);
+    });
+  }
+
+  if (btnThemeRevert) {
+    btnThemeRevert.addEventListener('click', () => {
+      const restoreId = themeEditor.isNew ? state.theme : themeEditor.selectedId;
+      loadThemeIntoEditor(restoreId);
+      showToast('Reverted theme changes', 1600);
+    });
+  }
+
+  if (btnThemeSave) {
+    btnThemeSave.addEventListener('click', () => {
+      saveThemeEditorDraft();
+    });
+  }
+
+  // Pick up .css files dropped into the themes folder while user was in Finder/Explorer
+  window.addEventListener('focus', () => {
+    refreshCustomThemesFromDisk(true);
   });
 
   document.querySelectorAll('#submenuFont .radio-item').forEach((btn) => {
@@ -1506,7 +2440,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.10 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.11 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
@@ -1641,6 +2575,8 @@
     if (e.key === 'Escape') {
       if (!overflowMenu.classList.contains('hidden')) {
         closeOverflowMenu();
+      } else if (themeEditor.isOpen) {
+        closeThemeEditor();
       } else if (!sidebarDrawer.classList.contains('closed')) {
         closeDrawer();
       } else if (!searchBar.classList.contains('hidden')) {
@@ -1651,6 +2587,14 @@
 
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const key = e.key.toLowerCase();
+      const inThemeDrawer = themeEditor.isOpen && themeEditorDrawer && themeEditorDrawer.contains(document.activeElement);
+      if (inThemeDrawer && key === 's' && !e.shiftKey) {
+        e.preventDefault();
+        if (themeEditor.isDirty || themeEditor.isNew) {
+          saveThemeEditorDraft();
+        }
+        return;
+      }
       if (e.key === '+' || e.key === '=' || e.code === 'Equal' || e.code === 'NumpadAdd') {
         e.preventDefault();
         changeFontSize(FONT_SIZE_STEP);
@@ -1765,12 +2709,15 @@
     }
 
     const prefs = initial.prefs || {};
+    state.customThemes = Array.isArray(initial.customThemes) ? initial.customThemes : [];
+    state.isDesktop = initial.isDesktop !== false;
     state.theme = prefs.theme || 'default';
     state.font = prefs.font || 'sans';
     state.fontSize = typeof prefs.fontSize === 'number' ? prefs.fontSize : DEFAULT_FONT_SIZE;
     state.focusMode = !!prefs.focusMode;
     state.typewriterMode = !!prefs.typewriterMode;
     state.showFormattingToolbar = prefs.showFormattingToolbar !== false;
+    state.exportWithTheme = !!prefs.exportWithTheme;
     state.viewMode =
       prefs.viewMode === 'source' || prefs.viewMode === 'split' || prefs.viewMode === 'wysiwyg'
         ? prefs.viewMode
@@ -1793,7 +2740,9 @@
     if (btnInlineCode) btnInlineCode.title = `Inline Code (${modPrefix}E)`;
 
     renderRecentFiles(prefs.recentDocuments || []);
+    renderCustomThemeMenu();
     applyTheme(state.theme, false);
+    applyExportWithTheme(state.exportWithTheme, false);
     applyFont(state.font, false);
     applyFontSize(state.fontSize, false);
     applyFocusMode(state.focusMode, false);
