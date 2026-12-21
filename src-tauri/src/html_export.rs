@@ -23,70 +23,109 @@ pub fn sample_document() -> String {
     format!(
         r#"# Welcome to Typecraft
 
-{intro}
+{intro} Switch between **WYSIWYG**, **Side-by-Side**, and **Source Code** views at any time—or jump straight to [Keyboard Shortcuts](#shortcuts).
 
 ---
 
-## 🚀 Live Markdown Features
+## View Modes
 
-As you type Markdown syntax, elements transform into rendered typography in real time.
+Click the **View Mode** button in the top toolbar or the mode pill in the status bar to cycle through all three editing views:
 
-### 1. Interactive Task Lists
-- [x] Hardware keyboard shortcut integration
-- [x] Fluid WYSIWYG inline formatting
-- [ ] Write chapter 1 of my new book
-- [ ] Review document outline in sidebar
+1. **WYSIWYG Mode** — live typography where Markdown block and inline syntax transform as you type.
+2. **Side-by-Side Mode (`{mod_key}+\`)** — syntax-highlighted Source Code on the left and live editable WYSIWYG on the right, with a draggable divider and synchronized scrolling.
+3. **Source Code Mode (`{mod_key}+/`)** — distraction-free plain-text Markdown with live syntax highlighting.
 
-### 2. Live Markdown Tables
+---
 
-| Shortcut | Action | Description |
-|---|---|---|
-| `{mod_key}+B` | Bold | Emphasize selected text |
-| `{mod_key}+I` | Italic | Italicize text |
-| `{mod_key}+1..6` | Heading | Convert to H1 through H6 |
-| `{mod_key}+S` | Save | Save document |
-| `{mod_key}+F` | Find | Search text inside document |
+## Markdown Features
 
-### 3. LaTeX Math Expressions
+### Emphasis, Code & Inline Formatting
 
-Block equations render beautifully:
+Typecraft supports standard and extended inline syntax: **bold**, *italic*, ***bold and italic***, ~~strikethrough~~, ==highlighted text==, `inline code` (including ``multi-backtick `code` spans``), superscripts like x^2^, subscripts like H~2~O, and escaped symbols like \*literal asterisks\*.
+
+You can also use safe inline HTML when Markdown falls short: <u>underlined text</u>, <span style="color:#2563eb">colored text</span>, <span style="font-size:20px">custom text sizes</span>, and `&nbsp;` indentation:
+
+&nbsp;&nbsp;&nbsp;Indented paragraph line using non-breaking spaces.
+
+### Links & Images
+
+- **Hyperlinks with tooltips:** [Typecraft on GitHub](https://github.com/thurrott/Typecraft-Rust "Open the Typecraft repository")
+- **Autolinks:** <https://www.thurrott.com>
+- **Email & anchor links:** `mailto:` links and internal [anchor jumps](#shortcuts) (`{mod_key}+Click` to follow)
+- **Web & local images:** insert online images or relative paths (`![Alt text](images/photo.jpg "Title")`), plus `<img width="...">` sizing
+
+### Interactive Task Lists
+
+- [x] WYSIWYG, Side-by-Side, and Source Code modes
+- [x] Full Common, Advanced, and extended Markdown syntax
+- [x] Light, Dark, Warm, and Monochrome themes
+- [ ] Write the next chapter of my book
+- [ ] Export finished document to HTML or PDF
+
+### Aligned Markdown Tables
+
+| Feature | Alignment | Shortcut / Syntax |
+| :--- | :---: | ---: |
+| Bold | Left | `{mod_key}+B` |
+| Italic | Center | `{mod_key}+I` |
+| Strikethrough | Center | `{mod_key}+Shift+X` |
+| Inline Code | Right | `{mod_key}+E` |
+| Insert Link | Right | `{mod_key}+K` |
+
+### Code Blocks & LaTeX Math
+
+Fenced code blocks work with both triple backticks (`` ``` ``) and triple tildes (`~~~`):
+
+```rust
+fn reading_time_minutes(words: usize) -> usize {{
+    words.div_ceil(200)
+}}
+```
+
+Block equations and inline equations like $E = mc^2$ and $a^2 + b^2 = c^2$ flow naturally with your writing:
 
 $$
 f(x) = \int_{{-\infty}}^{{\infty}} \hat{{f}}(\xi)\,e^{{2 \pi i \xi x}}\,d\xi
 $$
 
-Inline equations like $E = mc^2$ and $a^2 + b^2 = c^2$ flow with your paragraphs.
-
-### 4. Code Blocks with Syntax
-
-```kotlin
-fun calculateReadingTime(words: Int): Int {{
-    val wordsPerMinute = 200
-    return Math.ceil(words.toDouble() / wordsPerMinute).toInt()
-}}
-```
+### Blockquotes & Line Breaks
 
 > "Simplicity is about subtracting the obvious and adding the meaningful."  
 > — John Maeda, *The Laws of Simplicity*
+>
+> Multi-paragraph blockquotes and hard line breaks (two trailing spaces, trailing `\`, or `<br>`) all render and save cleanly.
 
 ---
 
-## ⌨️ Keyboard Shortcuts
+## Themes, Focus & Export
 
-Typecraft supports full keyboard workflows on desktop and hardware keyboards:
+Open the `⋯` menu to customize your workspace:
+
+- **Themes:** Light, Dark, Warm, and Monochrome
+- **Typography:** Modern Sans, Monospace / Duospace, and Editorial Serif
+- **Text Size:** Scale comfortably with `{mod_key}++`, `{mod_key}+-`, and `{mod_key}+0`
+- **Writing Aids:** Focus Mode (dims inactive paragraphs), Typewriter Mode, Document Outline sidebar, and Find (`{mod_key}+F`)
+- **Export & Sharing:** Copy Clean HTML (`{mod_key}+Shift+C`), Export to standalone HTML, or Export to PDF
+
+---
+
+{{#shortcuts}}
+## Keyboard Shortcuts
+
 - **{mod_key} + B**: Bold
 - **{mod_key} + I**: Italic
+- **{mod_key} + Shift + X**: Strikethrough
+- **{mod_key} + E**: Inline code
 - **{mod_key} + K**: Insert link
 - **{mod_key} + 1..6**: Set Heading 1 to 6
-- **{mod_key} + Shift + 0**: Normal text paragraph
-- **{mod_key} + + / - / 0**: Increase, decrease, or reset font size
-- **{mod_key} + S**: Save file
-- **{mod_key} + O**: Open document
-- **{mod_key} + N**: New document
+- **{mod_key} + Shift + 0**: Normal paragraph / clear formatting
+- **{mod_key} + Shift + C**: Copy selected clean HTML
+- **{mod_key} + + / - / 0**: Increase, decrease, or reset text size
+- **{mod_key} + \\**: Toggle Side-by-Side mode (Source + WYSIWYG)
 - **{mod_key} + /**: Toggle Source Code mode
-- **{mod_key} + \**: Toggle Side-by-Side mode (Source + WYSIWYG)
-- **Tab / Shift+Tab**: Indent or outdent lists
-- **Focus Mode**: Access from the menu to dim all inactive paragraphs!"#
+- **{mod_key} + S / {mod_key} + Shift + S**: Save / Save As
+- **{mod_key} + O / {mod_key} + N / {mod_key} + F**: Open / New / Find
+- **Tab / Shift + Tab**: Indent or outdent lists"#
     )
 }
 
