@@ -468,6 +468,10 @@ body.focus-mode #editor > *.focus-active {
   font-style: italic;
 }
 
+#editor h1[data-placeholder-title="true"] {
+  color: var(--text-muted);
+}
+
 /* --- Plain-Text Markdown Source Mode with Syntax Highlighting --- */
 
 .hidden,

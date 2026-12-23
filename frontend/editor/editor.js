@@ -22,6 +22,7 @@
   let splitScrollLock = null;
   let splitScrollLockTimer = null;
   let pristineRawMarkdown = null;
+  let hasPlaceholderTitle = false;
   let headingIdCounter = 0;
   let searchMatches = [];
   let currentSearchIndex = -1;
@@ -856,11 +857,14 @@
       } else if (/^\s{0,3}(#{1,6})(?:\s+|$)/.test(line)) {
         const m = line.match(/^(\s{0,3})(#{1,6})(\s*)(.*)$/);
         lineIdAttr = ` id="src-line-${idx}"`;
+        const isPlaceholderLine = hasPlaceholderTitle && idx === 0 && line === '# Untitled';
         lineHtml =
           escapeHtml(m[1]) +
           `<span class="syn-punct">${escapeHtml(m[2])}</span>` +
           escapeHtml(m[3]) +
-          `<span class="syn-heading">${highlightInlineMarkdown(m[4], false)}</span>`;
+          (isPlaceholderLine
+            ? `<span class="syn-punct">${escapeHtml(m[4])}</span>`
+            : `<span class="syn-heading">${highlightInlineMarkdown(m[4], false)}</span>`);
       } else if (isHorizontalRule(line)) {
         lineHtml = `<span class="syn-hr">${escapeHtml(line)}</span>`;
       } else if (/^\s*>/.test(line)) {
@@ -1969,6 +1973,7 @@
         }
         const m = line.match(/^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+\s*)?$/);
         if (m) {
+          if (hasPlaceholderTitle && idx === 0 && line === '# Untitled') continue;
           const cleanTitle = m[2]
             .replace(/\s*\{#[A-Za-z0-9_-]+\}\s*$/, '')
             .replace(/`([^`]+)`/g, '$1')
@@ -1993,13 +1998,16 @@
     } else {
       const headings = editor.querySelectorAll('h1, h2, h3, h4, h5, h6');
       headings.forEach((h, idx) => {
+        if (h.dataset && h.dataset.placeholderTitle === 'true') return;
+        const headingText = h.innerText.trim();
+        if (!headingText) return;
         if (!h.id) {
           h.id = `heading-${idx + 1}`;
         }
         outline.push({
           id: h.id,
           level: parseInt(h.tagName.substring(1)),
-          text: h.innerText.trim()
+          text: headingText
         });
       });
     }
@@ -2070,6 +2078,137 @@
     }
   }
 
+  function markPlaceholderTitleHeading() {
+    if (!hasPlaceholderTitle || !editor) return;
+    const firstH1 = editor.querySelector('h1');
+    if (firstH1 && (firstH1.textContent || '').replace(/\u00A0/g, ' ').trim() === 'Untitled') {
+      firstH1.dataset.placeholderTitle = 'true';
+      if (!firstH1.nextElementSibling) {
+        const bodyP = document.createElement('p');
+        bodyP.innerHTML = '<br>';
+        editor.appendChild(bodyP);
+      }
+    }
+  }
+
+  function findSelectedPlaceholderH1(target) {
+    if (!hasPlaceholderTitle || !editor) return null;
+    if (target) {
+      const targetEl = target.nodeType === Node.ELEMENT_NODE ? target : target.parentElement;
+      const fromTarget = targetEl && targetEl.closest ? targetEl.closest('h1[data-placeholder-title="true"]') : null;
+      if (fromTarget) return fromTarget;
+    }
+    const placeholderH1 = editor.querySelector('h1[data-placeholder-title="true"]');
+    if (!placeholderH1) return null;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0) return null;
+    const range = sel.getRangeAt(0);
+    if (placeholderH1.contains(range.startContainer) || placeholderH1.contains(range.endContainer)) {
+      return placeholderH1;
+    }
+    try {
+      if (!range.collapsed && range.intersectsNode(placeholderH1)) {
+        return placeholderH1;
+      }
+    } catch {
+      // ignore range errors
+    }
+    return null;
+  }
+
+  function selectPlaceholderTitle() {
+    if (!hasPlaceholderTitle) return false;
+    if (isSourceActive() && sourceEditor) {
+      const val = sourceEditor.value || '';
+      if (/^# Untitled(?=\n|$)/.test(val)) {
+        sourceEditor.focus();
+        sourceEditor.setSelectionRange(2, '# Untitled'.length);
+        updateStatistics();
+        updateSourceFocusClasses();
+        return true;
+      }
+      return false;
+    }
+    const placeholderH1 = editor && editor.querySelector('h1[data-placeholder-title="true"]');
+    if (placeholderH1) {
+      editor.focus();
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(placeholderH1);
+        const sel = window.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      } catch {
+        // ignore selection errors
+      }
+      updateStatistics();
+      updateFocusMode();
+      return true;
+    }
+    return false;
+  }
+
+  function clearPlaceholderTitleInWysiwyg(h1) {
+    if (!hasPlaceholderTitle || !h1) return false;
+    hasPlaceholderTitle = false;
+    delete h1.dataset.placeholderTitle;
+    h1.innerHTML = '<br>';
+    pristineRawMarkdown = null;
+    try {
+      const range = document.createRange();
+      range.setStart(h1, 0);
+      range.collapse(true);
+      const sel = window.getSelection();
+      if (sel) {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+    } catch {
+      // ignore selection errors
+    }
+    if (viewMode === 'split' && sourceEditor) {
+      isSyncingSplit = true;
+      sourceEditor.value = sourceEditor.value.replace(/^# Untitled(?=\n|$)/, '# ');
+      renderSourceHighlight();
+      isSyncingSplit = false;
+    }
+    updateStatistics();
+    updateOutline();
+    updateFocusMode();
+    return true;
+  }
+
+  function clearPlaceholderTitleInSource() {
+    if (!hasPlaceholderTitle || !sourceEditor) return false;
+    const val = sourceEditor.value || '';
+    if (!/^# Untitled(?=\n|$)/.test(val)) {
+      hasPlaceholderTitle = false;
+      return false;
+    }
+    const caret = sourceEditor.selectionStart;
+    if (caret > '# Untitled'.length) return false;
+    hasPlaceholderTitle = false;
+    pristineRawMarkdown = null;
+    sourceEditor.value = '# ' + val.slice('# Untitled'.length);
+    sourceEditor.setSelectionRange(2, 2);
+    renderSourceHighlight();
+    if (viewMode === 'split') {
+      isSyncingSplit = true;
+      const h1 = editor.querySelector('h1[data-placeholder-title="true"]') || editor.querySelector('h1');
+      if (h1) {
+        delete h1.dataset.placeholderTitle;
+        h1.innerHTML = '<br>';
+      }
+      isSyncingSplit = false;
+    }
+    updateStatistics();
+    updateOutline();
+    updateSourceFocusClasses();
+    return true;
+  }
+
   // --- Typora-Style Live Input Trigger Handlers ---
 
   editor.addEventListener('focus', () => {
@@ -2081,9 +2220,58 @@
     setActivePane('wysiwyg');
   });
 
+  const maybeClearPlaceholderInWysiwyg = (target) => {
+    if (!hasPlaceholderTitle) return false;
+    const placeholderH1 = findSelectedPlaceholderH1(target);
+    if (placeholderH1) {
+      return clearPlaceholderTitleInWysiwyg(placeholderH1);
+    }
+    return false;
+  };
+
+  editor.addEventListener('click', (e) => {
+    setActivePane('wysiwyg');
+    maybeClearPlaceholderInWysiwyg(e.target);
+  });
+
+  editor.addEventListener('mouseup', (e) => {
+    setActivePane('wysiwyg');
+    maybeClearPlaceholderInWysiwyg(e.target);
+  });
+
+  editor.addEventListener('touchend', (e) => {
+    setActivePane('wysiwyg');
+    maybeClearPlaceholderInWysiwyg(e.target);
+  });
+
+  editor.addEventListener('beforeinput', (e) => {
+    if (isSyncingSplit || !hasPlaceholderTitle) return;
+    if (e.inputType && (e.inputType.startsWith('insert') || e.inputType.startsWith('delete'))) {
+      const placeholderH1 = findSelectedPlaceholderH1(null);
+      if (placeholderH1) {
+        clearPlaceholderTitleInWysiwyg(placeholderH1);
+        if (e.inputType.startsWith('delete')) {
+          e.preventDefault();
+        }
+      }
+    }
+  });
+
   editor.addEventListener('input', (e) => {
     if (isSyncingSplit) return;
     setActivePane('wysiwyg');
+    if (hasPlaceholderTitle) {
+      const placeholderH1 = editor.querySelector('h1[data-placeholder-title="true"]');
+      const stillUntitled =
+        placeholderH1 &&
+        (placeholderH1.textContent || '').replace(/\u00A0/g, ' ').trim() === 'Untitled';
+      if (!stillUntitled) {
+        hasPlaceholderTitle = false;
+        editor.querySelectorAll('h1[data-placeholder-title="true"]').forEach((el) => {
+          delete el.dataset.placeholderTitle;
+        });
+      }
+    }
     isDirty = true;
     pristineRawMarkdown = null;
 
@@ -2119,11 +2307,32 @@
       setActivePane('source');
     });
 
+    sourceEditor.addEventListener('beforeinput', (e) => {
+      if (isSyncingSplit || !hasPlaceholderTitle) return;
+      if (e.inputType && (e.inputType.startsWith('insert') || e.inputType.startsWith('delete'))) {
+        if (clearPlaceholderTitleInSource() && e.inputType.startsWith('delete')) {
+          e.preventDefault();
+        }
+      }
+    });
+
     sourceEditor.addEventListener('input', () => {
       if (isSyncingSplit) return;
       setActivePane('source');
+      if (hasPlaceholderTitle && !/^# Untitled(?=\n|$)/.test(sourceEditor.value || '')) {
+        hasPlaceholderTitle = false;
+      }
       handleSourceChanged();
     });
+
+    const onSourcePointerSelect = () => {
+      if (!isSourceVisible()) return;
+      setActivePane('source');
+      clearPlaceholderTitleInSource();
+      updateStatistics();
+      updateSourceFocusClasses();
+      updateTypewriterMode();
+    };
 
     const onSourceCaretMove = () => {
       if (!isSourceVisible()) return;
@@ -2133,11 +2342,21 @@
       updateTypewriterMode();
     };
 
-    sourceEditor.addEventListener('click', onSourceCaretMove);
+    sourceEditor.addEventListener('click', onSourcePointerSelect);
+    sourceEditor.addEventListener('mouseup', onSourcePointerSelect);
+    sourceEditor.addEventListener('touchend', onSourcePointerSelect);
     sourceEditor.addEventListener('keyup', onSourceCaretMove);
     sourceEditor.addEventListener('select', onSourceCaretMove);
 
     sourceEditor.addEventListener('keydown', (e) => {
+      if (hasPlaceholderTitle && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+          if (clearPlaceholderTitleInSource() && (e.key === 'Backspace' || e.key === 'Delete')) {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
       if (e.key === 'Tab') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -2451,6 +2670,19 @@
 
   // Handle Enter, Backspace, Tab in lists
   editor.addEventListener('keydown', (e) => {
+    if (hasPlaceholderTitle && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Delete') {
+        const curBlock = getActiveBlock();
+        if (curBlock && curBlock.tagName && curBlock.tagName.toLowerCase() === 'h1' && curBlock.dataset.placeholderTitle === 'true') {
+          clearPlaceholderTitleInWysiwyg(curBlock);
+          if (e.key === 'Backspace' || e.key === 'Delete') {
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+    }
+
     // List indentation via Tab / Shift+Tab
     if (e.key === 'Tab') {
       e.preventDefault();
@@ -2835,11 +3067,12 @@
 
   window.editor = {
     // Set Markdown content
-    setContent: function (markdown) {
+    setContent: function (markdown, options = {}) {
       if (splitSourceToWysiwygTimer) { clearTimeout(splitSourceToWysiwygTimer); splitSourceToWysiwygTimer = null; }
       if (splitWysiwygToSourceTimer) { clearTimeout(splitWysiwygToSourceTimer); splitWysiwygToSourceTimer = null; }
       const normalized = (markdown || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       pristineRawMarkdown = normalized;
+      hasPlaceholderTitle = !!(options && options.placeholderTitle);
       if (isSourceVisible() && sourceEditor) {
         sourceEditor.value = normalized;
         sourceFindMatches = [];
@@ -2849,12 +3082,21 @@
       }
       if (isWysiwygVisible()) {
         editor.innerHTML = markdownToHtml(normalized);
+        markPlaceholderTitleHeading();
         hydrateLocalImages();
       }
       isDirty = false;
       updateStatistics();
       updateOutline();
       updateFocusMode();
+    },
+
+    hasPlaceholderTitle: function () {
+      return hasPlaceholderTitle;
+    },
+
+    selectPlaceholderTitle: function () {
+      return selectPlaceholderTitle();
     },
 
     refreshLocalImages: function () {
@@ -2953,6 +3195,7 @@
 
       if (isWysiwygVisible()) {
         editor.innerHTML = markdownToHtml(md);
+        markPlaceholderTitleHeading();
         hydrateLocalImages();
       }
 

@@ -190,9 +190,17 @@
     }, duration);
   }
 
+  function getDisplayDocumentTitle() {
+    if (currentDoc.filePath || currentDoc.title) {
+      return currentDoc.title || 'New Document';
+    }
+    const topH1 = getTopH1Text();
+    return topH1 || 'New Document';
+  }
+
   function updateTitleAndStatus() {
     const dirtySuffix = currentDoc.isDirty ? ' *' : '';
-    const displayTitle = `${currentDoc.title}${dirtySuffix}`;
+    const displayTitle = `${getDisplayDocumentTitle()}${dirtySuffix}`;
     toolbarTitle.textContent = displayTitle;
     tvSaveStatus.textContent = currentDoc.isDirty ? 'Unsaved' : 'Saved';
     api.setDirty(currentDoc.isDirty);
@@ -201,19 +209,21 @@
 
   function loadDocument(doc) {
     clearTimeout(autoSaveTimer);
+    const isNewDoc = !!doc.isNewDocument;
     currentDoc = {
       filePath: doc.filePath || null,
-      title: doc.title || 'Untitled.md',
+      title: isNewDoc ? '' : (doc.title || 'Untitled.md'),
       content: doc.content || '',
-      isDirty: false
+      isDirty: false,
+      isNewDocument: isNewDoc
     };
-    updateTitleAndStatus();
     if (isEditorReady) {
       const ed = getEditorApi();
-      if (ed) ed.setContent(currentDoc.content);
+      if (ed) ed.setContent(currentDoc.content, { placeholderTitle: isNewDoc });
     } else {
       pendingContent = currentDoc.content;
     }
+    updateTitleAndStatus();
   }
 
   // --- Theme / Font / Modes ---
@@ -551,10 +561,19 @@
   function createNewDocument() {
     loadDocument({
       filePath: null,
-      title: 'Untitled.md',
-      content: '# Untitled\n\n'
+      title: '',
+      content: '# Untitled\n\n',
+      isNewDocument: true
     });
     focusEditor();
+    const selectTitle = () => {
+      const ed = getEditorApi();
+      if (ed && ed.hasPlaceholderTitle && ed.hasPlaceholderTitle() && ed.selectPlaceholderTitle) {
+        ed.selectPlaceholderTitle();
+      }
+    };
+    selectTitle();
+    requestAnimationFrame(selectTitle);
   }
 
   async function openDocumentPicker() {
@@ -605,15 +624,35 @@
     return name;
   }
 
-  function getTopH1FileName() {
+  function getTopH1Text() {
+    const ed = getEditorApi();
+    if (ed && ed.hasPlaceholderTitle && ed.hasPlaceholderTitle()) {
+      return '';
+    }
+
+    if (
+      (state.viewMode === 'source' || (state.viewMode === 'split' && ed && ed.getActivePane && ed.getActivePane() === 'source')) &&
+      ed &&
+      ed.getContent
+    ) {
+      const lines = String(ed.getContent() || '').split('\n');
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line) continue;
+        const m = line.match(/^#\s+(.+?)\s*#*$/);
+        return m ? m[1].trim() : '';
+      }
+      return '';
+    }
+
     const edDoc = editorFrame.contentDocument;
     const editorEl = edDoc && edDoc.getElementById('editor');
-    if (!editorEl) return null;
+    if (!editorEl) return '';
 
     for (const child of editorEl.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
         if (child.nodeValue.replace(/\u00A0/g, ' ').trim()) {
-          return null;
+          return '';
         }
         continue;
       }
@@ -624,13 +663,20 @@
 
       const tag = child.tagName.toLowerCase();
       if (tag === 'h1') {
-        const safe = sanitizeWindowsFileName(text);
-        return safe ? `${safe}.md` : null;
+        if (child.dataset && child.dataset.placeholderTitle === 'true') return '';
+        return text;
       }
       // First non-empty block at the top is not an H1
-      return null;
+      return '';
     }
-    return null;
+    return '';
+  }
+
+  function getTopH1FileName() {
+    const topText = getTopH1Text();
+    if (!topText) return null;
+    const safe = sanitizeWindowsFileName(topText);
+    return safe ? `${safe}.md` : null;
   }
 
   async function saveCurrentDocument({ forceSaveAs = false, silent = false } = {}) {
@@ -658,6 +704,7 @@
     currentDoc.title = res.title;
     currentDoc.content = markdown;
     currentDoc.isDirty = false;
+    currentDoc.isNewDocument = false;
     updateTitleAndStatus();
     if (ed.refreshLocalImages) ed.refreshLocalImages();
     if (res.recentDocuments) {
@@ -1223,7 +1270,7 @@
   async function exportHtml() {
     const bodyHtml = await getCleanExportHtml({ embedResolvedImages: false });
     const themeCss = getActiveExportThemeCss();
-    const res = await api.exportHtml({ title: currentDoc.title, bodyHtml, themeCss });
+    const res = await api.exportHtml({ title: getDisplayDocumentTitle(), bodyHtml, themeCss });
     if (!res || res.canceled) return;
     if (res.error) {
       showToast(res.error);
@@ -1235,13 +1282,14 @@
   async function exportPdf() {
     const bodyHtml = await getCleanExportHtml({ embedResolvedImages: true });
     const themeCss = getActiveExportThemeCss();
-    const res = await api.exportPdf({ title: currentDoc.title, bodyHtml, themeCss });
+    const exportTitle = getDisplayDocumentTitle();
+    const res = await api.exportPdf({ title: exportTitle, bodyHtml, themeCss });
     if (!res || res.canceled) return;
     if (res.error) {
       showToast(res.error);
     } else if (res.useInlinePrint) {
       if (window.TypecraftAndroidNative && window.TypecraftAndroidNative.printHtml && res.printHtml) {
-        window.TypecraftAndroidNative.printHtml(currentDoc.title, res.printHtml);
+        window.TypecraftAndroidNative.printHtml(exportTitle, res.printHtml);
         showToast('Opened Android Print dialog — choose Save as PDF', 3500);
       } else if (editorFrame.contentWindow && editorFrame.contentWindow.print) {
         editorFrame.contentWindow.print();
@@ -1936,8 +1984,11 @@
       },
 
       onContentChanged() {
-        if (!currentDoc.isDirty) {
+        const wasDirty = currentDoc.isDirty;
+        if (!wasDirty) {
           currentDoc.isDirty = true;
+        }
+        if (!wasDirty || (!currentDoc.filePath && !currentDoc.title)) {
           updateTitleAndStatus();
         }
         scheduleAutoSave();
@@ -2061,7 +2112,7 @@
 
     // Load pending document content
     if (pendingContent !== null && win.editor) {
-      win.editor.setContent(pendingContent);
+      win.editor.setContent(pendingContent, { placeholderTitle: !!currentDoc.isNewDocument });
       pendingContent = null;
     }
   }
@@ -2440,7 +2491,7 @@
 
   menuAbout.addEventListener('click', () => {
     closeOverflowMenu();
-    showToast('Typecraft 1.0.11 - Cross-Platform Markdown Editor', 3500);
+    showToast('Typecraft 1.0.12 - Cross-Platform Markdown Editor', 3500);
   });
 
   // --- Formatting Toolbar Listeners (prevent stealing editor focus/selection!) ---
